@@ -46,7 +46,6 @@ void OpaqueSurfaceTextureShader::updateSampledImage(
     QSGMaterial *newMaterial,
     QSGMaterial *oldMaterial)
 {
-    Q_UNUSED(state)
     Q_UNUSED(oldMaterial)
 
     if (binding != 1)
@@ -56,6 +55,8 @@ void OpaqueSurfaceTextureShader::updateSampledImage(
         static_cast<OpaqueSurfaceTextureMaterial *>(newMaterial);
 
     *texture = material->texture();
+    if (*texture)
+        (*texture)->commitTextureOperations(state.rhi(), state.resourceUpdateBatch());
 
     if (!*texture)
         qWarning() << "OpaqueSurfaceTextureShader: null texture from material";

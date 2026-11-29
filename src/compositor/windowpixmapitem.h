@@ -102,7 +102,7 @@ private:
     bool m_hasPixmap;
     bool m_surfaceDestroyed;
     bool m_haveSnapshot;
-    QSGTextureProvider *m_textureProvider;
+    QSGTextureProvider *m_textureProvider = nullptr; // render thread only, compared but never dereferenced
 
     static struct SnapshotProgram *s_snapshotProgram;
 };
