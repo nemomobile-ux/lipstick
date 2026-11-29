@@ -14,7 +14,6 @@ layout(std140, binding = 0) uniform ubuf
 
 void main()
 {
-    fragColor =
-        texture(qt_Texture, vTexCoord)
-        * qt_Opacity;
+    // XRGB buffers leave the alpha byte undefined (often 0); treat the surface as opaque.
+    fragColor = vec4(texture(qt_Texture, vTexCoord).rgb, 1.0) * qt_Opacity;
 }

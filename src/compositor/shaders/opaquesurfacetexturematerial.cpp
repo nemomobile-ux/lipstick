@@ -4,6 +4,8 @@
 
 OpaqueSurfaceTextureMaterial::OpaqueSurfaceTextureMaterial()
 {
+    // The surface itself is opaque, but the item can be faded by its opacity.
+    setFlag(Blending);
 }
 
 QSGMaterialType *OpaqueSurfaceTextureMaterial::type() const

@@ -21,12 +21,18 @@ bool OpaqueSurfaceTextureShader::updateUniformData(RenderState &state, QSGMateri
 
     constexpr int matrixSize = 64;
 
-    if (buf->size() < matrixSize)
-        buf->resize(matrixSize);
+    if (buf->size() < matrixSize + 4)
+        buf->resize(matrixSize + 4);
 
     if (state.isMatrixDirty()) {
         const QMatrix4x4 m = state.combinedMatrix();
         memcpy(buf->data(), m.constData(), 64);
+        changed = true;
+    }
+
+    if (state.isOpacityDirty()) {
+        const float opacity = state.opacity();
+        memcpy(buf->data() + matrixSize, &opacity, 4);
         changed = true;
     }
 
