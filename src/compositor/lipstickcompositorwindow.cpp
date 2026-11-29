@@ -715,14 +715,4 @@ void LipstickCompositorWindow::setPopup(QWaylandXdgPopup *popup)
     QObject::connect(m_popup, &QObject::destroyed, [=]() {
                          m_popup = nullptr;
                      });
-
-    connect(surface, &QWaylandSurface::hasContentChanged, [this, surface]() {
-
-                if (!m_popup || !surface->hasContent()) {
-                    return;
-                }
-
-                QPoint pos = m_popup->unconstrainedPosition();
-                setPosition(position() + pos);
-            });
 }
