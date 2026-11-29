@@ -56,8 +56,8 @@ public:
 };
 
 LipstickRecorderManager::LipstickRecorderManager(QWaylandCompositor *compositor)
+    : QWaylandCompositorExtensionTemplate(compositor)
 {
-    setExtensionContainer(compositor);
 }
 
 void LipstickRecorderManager::initialize()
