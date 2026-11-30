@@ -23,6 +23,7 @@
 #include <sys/types.h>
 #include <signal.h>
 #include "lipstickcompositor.h"
+#include "shaders/opaquesurfacetexturematerial.h"
 #include "lipstickcompositorwindow.h"
 
 LipstickCompositorWindow::LipstickCompositorWindow(int windowId, const QString &category,
@@ -331,11 +332,25 @@ bool LipstickCompositorWindow::event(QEvent *e)
 QSGNode *LipstickCompositorWindow::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData *data)
 {
     QSGNode *qsgNode = QWaylandQuickItem::updatePaintNode(oldNode, data);
-    if (!qsgNode || !m_sourceRect.isValid())
+    QSGSimpleTextureNode *node = dynamic_cast<QSGSimpleTextureNode *>(qsgNode);
+    if (!node)
         return qsgNode;
 
-    QSGSimpleTextureNode *node = static_cast<QSGSimpleTextureNode *>(qsgNode);
-    node->setSourceRect(m_sourceRect);
+    // Faded windows (opacity < 1) are drawn with node->material(), which uses the texture alpha. XRGB buffers
+    // (Mesa software rendering) have an undefined alpha byte, so use a material that ignores it.
+    if (node->texture() && !node->texture()->hasAlphaChannel()) {
+        OpaqueSurfaceTextureMaterial *material = dynamic_cast<OpaqueSurfaceTextureMaterial *>(node->material());
+        if (!material) {
+            material = new OpaqueSurfaceTextureMaterial;
+            node->setMaterial(material);
+            node->setFlag(QSGNode::OwnsMaterial);
+        }
+        material->setTexture(node->texture());
+        node->markDirty(QSGNode::DirtyMaterial);
+    }
+
+    if (m_sourceRect.isValid())
+        node->setSourceRect(m_sourceRect);
 
     return node;
 }

@@ -15,6 +15,7 @@
 #include "windowpixmapitem.h"
 #include "lipstickcompositor.h"
 #include "lipstickcompositorwindow.h"
+#include "shaders/opaquesurfacetexturematerial.h"
 #include "shaders/roundedclipmaterial.h"
 #include "shaders/surfacenode.h"
 
@@ -40,7 +41,6 @@ WindowPixmapItem::WindowPixmapItem()
     , m_hasPixmap(false)
     , m_surfaceDestroyed(false)
     , m_haveSnapshot(false)
-    , m_textureProvider(nullptr)
 {
     setFlag(ItemHasContents, true);
     setEnabled(false);
@@ -63,10 +63,6 @@ void WindowPixmapItem::setWindowId(int id)
 
     QSize oldSize = windowSize();
     if (m_item) {
-        if (QSGTextureProvider *tp = m_item->textureProvider()) {
-            disconnect(tp, &QSGTextureProvider::textureChanged, this, &QQuickItem::update);
-        }
-        QQmlProperty(m_item, QStringLiteral("layer.enabled")).write(false);
         disconnect(m_item.data(), &QObject::destroyed, this, &WindowPixmapItem::itemDestroyed);
         if(m_item->surface()) {
             disconnect(m_item->surface(), &QWaylandSurface::destinationSizeChanged, this, &WindowPixmapItem::handleWindowSizeChanged);
@@ -242,15 +238,21 @@ QSGNode *WindowPixmapItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData
     QSGTextureProvider *liveProvider = nullptr;
     QSGTexture *liveTexture = nullptr;
     if (m_item) {
+        // QWaylandQuickItem creates its buffer texture provider when it is first rendered. Never fall back to a
+        // layer on the window item: a layer turns the undefined alpha byte of XRGB buffers into real alpha and the
+        // app window shows through.
         liveProvider = m_item->textureProvider();
         if (!liveProvider) {
-            if (!m_item->isTextureProvider()) {
-                QQmlProperty(m_item, QStringLiteral("layer.enabled")).write(true);
+            QMetaObject::invokeMethod(this, &QQuickItem::update, Qt::QueuedConnection);
+        } else {
+            if (m_textureProvider != liveProvider) {
+                // Repaint when the window shows a new buffer. Connections end with the provider or this item.
+                m_textureProvider = liveProvider;
+                connect(liveProvider, &QSGTextureProvider::textureChanged, this, &QQuickItem::update,
+                        Qt::QueuedConnection);
             }
-            liveProvider = m_item->textureProvider();
-        }
-        if (liveProvider)
             liveTexture = liveProvider->texture();
+        }
     }
 
     if (!liveTexture || m_surfaceDestroyed || width() <= 0 || height() <= 0) {
@@ -259,7 +261,7 @@ QSGNode *WindowPixmapItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData
     }
 
     const QRectF rect(0, 0, width(), height());
-    const QRectF sourceRect(m_xOffset, 1.0 - m_yOffset, m_xScale, -m_yScale);
+    const QRectF sourceRect(m_xOffset, m_yOffset, m_xScale, m_yScale);
 
     // Rounded corners: use a shader material that applies a rounded-rect alpha
     // mask so corners are rendered transparent (instead of stencil clipping).
@@ -287,22 +289,23 @@ QSGNode *WindowPixmapItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData
         return node;
     }
 
-    // Simple path: no rounded corners.
+    // Simple path: no rounded corners. The material fetches the texture from the provider at render time; the
+    // provider replaces and deletes its texture on every new buffer.
     {
-        QSGSimpleTextureNode *n = dynamic_cast<QSGSimpleTextureNode *>(oldNode);
-        if (!n) {
+        QSGGeometryNode *n = dynamic_cast<QSGGeometryNode *>(oldNode);
+        OpaqueSurfaceTextureMaterial *material = n ? dynamic_cast<OpaqueSurfaceTextureMaterial *>(n->material())
+                                                   : nullptr;
+        if (!material) {
             delete oldNode;
-            n = new QSGSimpleTextureNode();
+            n = new QSGGeometryNode();
+            n->setGeometry(new QSGGeometry(QSGGeometry::defaultAttributes_TexturedPoint2D(), 4));
+            n->setFlag(QSGNode::OwnsGeometry);
+            material = new OpaqueSurfaceTextureMaterial();
+            n->setMaterial(material);
+            n->setFlag(QSGNode::OwnsMaterial);
         }
-        n->setTexture(liveTexture);
-        n->setRect(rect);
-        n->setSourceRect(QRectF(m_xOffset * liveTexture->textureSize().width(),
-                                m_yOffset * liveTexture->textureSize().height(),
-                                m_xScale * liveTexture->textureSize().width(),
-                                m_yScale * liveTexture->textureSize().height()));
-        n->setTextureCoordinatesTransform(QSGSimpleTextureNode::MirrorVertically);
-        n->setFiltering(smooth() ? QSGTexture::Linear : QSGTexture::Nearest);
-        n->setOwnsTexture(false);
+        material->setTextureProvider(liveProvider);
+        QSGGeometry::updateTexturedRectGeometry(n->geometry(), rect, sourceRect);
         n->markDirty(QSGNode::DirtyGeometry | QSGNode::DirtyMaterial);
         return n;
     }
@@ -351,8 +354,8 @@ void WindowPixmapItem::updateItem()
             m_windowSize = m_item->surface()->destinationSize();
             m_hasBuffer = m_item->surface()->hasContent();
 
-            // Enable layer so the source item can provide a texture.
-            QQmlProperty(m_item, QStringLiteral("layer.enabled")).write(true);
+            // QWaylandQuickItem provides the buffer texture itself; updatePaintNode() enables a layer only when it
+            // doesn't. A layer would turn the undefined X byte of XRGB8888 buffers into alpha.
             // Texture provider becomes available on the render thread; schedule repaint.
             QMetaObject::invokeMethod(this, &QQuickItem::update, Qt::QueuedConnection);
         } else {

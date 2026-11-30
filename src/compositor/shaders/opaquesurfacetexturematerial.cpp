@@ -4,6 +4,8 @@
 
 OpaqueSurfaceTextureMaterial::OpaqueSurfaceTextureMaterial()
 {
+    // The surface itself is opaque, but the item can be faded by its opacity.
+    setFlag(Blending);
 }
 
 QSGMaterialType *OpaqueSurfaceTextureMaterial::type() const
@@ -21,6 +23,7 @@ int OpaqueSurfaceTextureMaterial::compare(const QSGMaterial *other) const
 {
     const OpaqueSurfaceTextureMaterial * const surface = static_cast<const OpaqueSurfaceTextureMaterial *>(other);
 
-    return (m_texture ? m_texture->comparisonKey() : 0)
-           - (surface->m_texture ? surface->m_texture->comparisonKey() : 0);
+    QSGTexture *texture = this->texture();
+    QSGTexture *otherTexture = surface->texture();
+    return (texture ? texture->comparisonKey() : 0) - (otherTexture ? otherTexture->comparisonKey() : 0);
 }
