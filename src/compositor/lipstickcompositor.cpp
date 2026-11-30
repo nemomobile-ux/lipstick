@@ -239,8 +239,8 @@ void LipstickCompositor::onToplevelCreated(QWaylandXdgToplevel * topLevel, QWayl
 {
     QWaylandSurface *surface = shellSurface->surface();
     LipstickCompositorWindow *window = surfaceWindow(surface);
-
-    surface->client();
+    if (!window)
+        window = createView(surface);
 
     if(window) {
         window->setTopLevel(topLevel);
@@ -261,15 +261,15 @@ void LipstickCompositor::onPopupCreated(QWaylandXdgPopup *popup, QWaylandXdgSurf
 
     window->setPopup(popup);
 
-    QRect popupGeometry = popup->xdgSurface()->windowGeometry();
-    QRect outputGeom = m_output->geometry();
-
-    if (popupGeometry.right() > outputGeom.right())
-        popupGeometry.moveRight(outputGeom.right());
-    if (popupGeometry.bottom() > outputGeom.bottom())
-        popupGeometry.moveBottom(outputGeom.bottom());
-
-    window->setPosition(popupGeometry.topLeft());
+    // A popup (menu, tooltip) is drawn on top of its parent window, not as a window of its own. Its position is
+    // relative to the parent's window geometry; both surfaces may have client-side shadows around that geometry.
+    QWaylandXdgSurface *parentXdgSurface = popup->parentXdgSurface();
+    LipstickCompositorWindow *parentWindow = parentXdgSurface ? surfaceWindow(parentXdgSurface->surface()) : nullptr;
+    if (parentWindow) {
+        window->setParentItem(parentWindow);
+        window->setPosition(parentXdgSurface->windowGeometry().topLeft() + popup->unconstrainedPosition()
+                            - shellSurface->windowGeometry().topLeft());
+    }
 
     connect(popup, &QWaylandXdgPopup::destroyed, this, [this, window]() {
         window->deleteLater();
@@ -308,9 +308,7 @@ void LipstickCompositor::onToplevelMaximized()
 
 void LipstickCompositor::onSurfaceCreated(QWaylandSurface *surface)
 {
-    LipstickCompositorWindow *item = surfaceWindow(surface);
-    if (!item)
-        item = createView(surface);
+    // Windows are created for xdg_toplevel and xdg_popup surfaces only (onToplevelCreated, onPopupCreated).
     connect(surface, SIGNAL(hasContentChanged()), this, SLOT(onHasContentChanged()));
     connect(surface, SIGNAL(damaged(QRegion)), this, SLOT(surfaceDamaged(QRegion)));
     connect(surface, SIGNAL(redraw()), this, SLOT(windowSwapped()));
@@ -682,7 +680,9 @@ void LipstickCompositor::onHasContentChanged()
         return;
     }
 
-    if(surface->isCursorSurface())
+    // Only xdg_toplevel surfaces are windows. Cursor surfaces and subsurfaces are drawn by their owner, popups are
+    // children of their parent window. The cursor role may be set only after the first commit.
+    if (surface->role() != QWaylandXdgToplevel::role())
         return;
 
     if(surface->hasContent())
