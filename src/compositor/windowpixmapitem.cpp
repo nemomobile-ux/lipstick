@@ -245,9 +245,9 @@ QSGNode *WindowPixmapItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData
         if (!liveProvider) {
             QMetaObject::invokeMethod(this, &QQuickItem::update, Qt::QueuedConnection);
         } else {
-            if (m_textureProvider != liveProvider) {
+            if (!m_textureProviders.contains(liveProvider)) {
                 // Repaint when the window shows a new buffer. Connections end with the provider or this item.
-                m_textureProvider = liveProvider;
+                m_textureProviders.insert(liveProvider);
                 connect(liveProvider, &QSGTextureProvider::textureChanged, this, &QQuickItem::update,
                         Qt::QueuedConnection);
             }
@@ -307,6 +307,13 @@ QSGNode *WindowPixmapItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData
         material->setTextureProvider(liveProvider);
         QSGGeometry::updateTexturedRectGeometry(n->geometry(), rect, sourceRect);
         n->markDirty(QSGNode::DirtyGeometry | QSGNode::DirtyMaterial);
+
+        // Apps such as Firefox draw their content into subsurfaces, which QWaylandQuickItem shows as child items.
+        while (QSGNode *child = n->firstChild()) {
+            n->removeChildNode(child);
+            delete child;
+        }
+        appendSubsurfaceNodes(n, m_item.data(), QPointF(0, 0));
         return n;
     }
 
@@ -329,6 +336,51 @@ QSGNode *WindowPixmapItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData
     return node;
 }
 
+// Adds a node for each subsurface of item, recursively. offset is the position of item in the window item.
+void WindowPixmapItem::appendSubsurfaceNodes(QSGNode *parentNode, QQuickItem *item, const QPointF &offset)
+{
+    const qreal windowWidth = m_item->width();
+    const qreal windowHeight = m_item->height();
+    if (windowWidth <= 0 || windowHeight <= 0)
+        return;
+
+    const QList<QQuickItem *> children = item->childItems();
+    for (QQuickItem *childItem : children) {
+        QWaylandQuickItem *subsurfaceItem = qobject_cast<QWaylandQuickItem *>(childItem);
+        if (!subsurfaceItem || !subsurfaceItem->surface())
+            continue;
+
+        const QPointF position = offset + subsurfaceItem->position();
+        QSGTextureProvider *provider = subsurfaceItem->textureProvider();
+        if (!provider) {
+            QMetaObject::invokeMethod(this, &QQuickItem::update, Qt::QueuedConnection);
+        } else if (provider->texture()) {
+            if (!m_textureProviders.contains(provider)) {
+                m_textureProviders.insert(provider);
+                connect(provider, &QSGTextureProvider::textureChanged, this, &QQuickItem::update,
+                        Qt::QueuedConnection);
+            }
+
+            // Map the subsurface from window coordinates to the part of the window this item shows.
+            const qreal x = (position.x() / windowWidth - m_xOffset) / m_xScale * width();
+            const qreal y = (position.y() / windowHeight - m_yOffset) / m_yScale * height();
+            const qreal w = subsurfaceItem->width() / windowWidth / m_xScale * width();
+            const qreal h = subsurfaceItem->height() / windowHeight / m_yScale * height();
+
+            QSGGeometryNode *node = new QSGGeometryNode();
+            node->setGeometry(new QSGGeometry(QSGGeometry::defaultAttributes_TexturedPoint2D(), 4));
+            node->setFlag(QSGNode::OwnsGeometry);
+            OpaqueSurfaceTextureMaterial *material = new OpaqueSurfaceTextureMaterial();
+            material->setTextureProvider(provider);
+            node->setMaterial(material);
+            node->setFlag(QSGNode::OwnsMaterial);
+            QSGGeometry::updateTexturedRectGeometry(node->geometry(), QRectF(x, y, w, h), QRectF(0, 0, 1, 1));
+            parentNode->appendChildNode(node);
+        }
+
+        appendSubsurfaceNodes(parentNode, subsurfaceItem, position);
+    }
+}
 
 void WindowPixmapItem::updateItem()
 {

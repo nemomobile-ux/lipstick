@@ -15,6 +15,7 @@
 #ifndef WINDOWPIXMAPITEM_H
 #define WINDOWPIXMAPITEM_H
 
+#include <QSet>
 #include <QWaylandQuickItem>
 #include "lipstickglobal.h"
 
@@ -85,6 +86,7 @@ private slots:
 
 private:
     void updateItem();
+    void appendSubsurfaceNodes(QSGNode *parentNode, QQuickItem *item, const QPointF &offset);
     void surfaceDestroyed();
     void configure(bool hasBuffer);
     void cleanupOpenGL();
@@ -102,7 +104,7 @@ private:
     bool m_hasPixmap;
     bool m_surfaceDestroyed;
     bool m_haveSnapshot;
-    QSGTextureProvider *m_textureProvider = nullptr; // render thread only, compared but never dereferenced
+    QSet<QSGTextureProvider *> m_textureProviders; // render thread only, compared but never dereferenced
 
     static struct SnapshotProgram *s_snapshotProgram;
 };
