@@ -276,6 +276,19 @@ void HomeApplication::sendStartupNotifications()
 {
     /* Let systemd know that we are initialized */
     if (arguments().contains("--systemd")) {
+        /* Publish the Wayland socket to apps started by lipstick, by systemd and by D-Bus activation. Apps that
+           check WAYLAND_DISPLAY themselves (Firefox) otherwise fall back to X11. */
+        LipstickCompositor *compositor = LipstickCompositor::instance();
+        if (compositor) {
+            const QByteArray socketName = compositor->socketName();
+            qputenv("WAYLAND_DISPLAY", socketName);
+            QDBusMessage setEnvironment = QDBusMessage::createMethodCall("org.freedesktop.systemd1",
+                                                                         "/org/freedesktop/systemd1",
+                                                                         "org.freedesktop.systemd1.Manager",
+                                                                         "SetEnvironment");
+            setEnvironment << QStringList(QStringLiteral("WAYLAND_DISPLAY=") + QString::fromLocal8Bit(socketName));
+            QDBusConnection::sessionBus().call(setEnvironment);
+        }
         sd_notify(0, "READY=1");
     }
 
