@@ -2,7 +2,6 @@ set(TESTNAME windowpixmapitem)
 set(SRC
     ut_${TESTNAME}.cpp
     ut_${TESTNAME}.h
-    ../stubs/homeapplication.cpp
     ../stubs/stubbase.cpp)
 
 add_executable(ut_${TESTNAME} ${SRC})
