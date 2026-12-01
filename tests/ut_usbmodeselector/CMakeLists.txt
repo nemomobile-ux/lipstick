@@ -23,7 +23,6 @@ target_link_libraries(ut_${TESTNAME}
     PkgConfig::TIMED_QT
     PkgConfig::USB_MODED
     PkgConfig::USB_MODED_QT
-    lipstick-qt6
 )
 
 add_test(ut_${TESTNAME} ut_${TESTNAME})

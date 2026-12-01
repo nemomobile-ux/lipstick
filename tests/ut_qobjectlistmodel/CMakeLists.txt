@@ -9,7 +9,6 @@ target_link_libraries(ut_${TESTNAME}
     Qt6::Core
     Qt6::Quick
     Qt6::Test
-    lipstick-qt6
 )
 
 add_test(ut_${TESTNAME} ut_${TESTNAME})
