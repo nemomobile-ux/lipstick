@@ -176,6 +176,38 @@ void LipstickCompositorWindow::imageAddref(QQuickItem *item)
     m_refs << item;
 }
 
+// True if a part of the item is inside its window, not clipped away by a parent and not fully transparent.
+static bool isOnScreen(const QQuickItem *item)
+{
+    if (!item->isVisible() || !item->window()) {
+        return false;
+    }
+    QRectF rect = item->mapRectToScene(item->boundingRect());
+    for (const QQuickItem *parent = item; parent; parent = parent->parentItem()) {
+        if (parent->opacity() <= 0.0) {
+            return false;
+        }
+        if (parent != item && parent->clip()) {
+            rect &= parent->mapRectToScene(parent->clipRect());
+        }
+    }
+    rect &= QRectF(QPointF(0, 0), item->window()->size());
+    return !rect.isEmpty();
+}
+
+bool LipstickCompositorWindow::isShown() const
+{
+    if (isOnScreen(this)) {
+        return true;
+    }
+    for (const QQuickItem *item : m_refs) {
+        if (isOnScreen(item)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void LipstickCompositorWindow::imageRelease(QQuickItem *item)
 {
     Q_ASSERT(m_refs.contains(item));
