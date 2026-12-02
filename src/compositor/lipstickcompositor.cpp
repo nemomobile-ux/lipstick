@@ -826,6 +826,9 @@ void LipstickCompositor::setScreenOrientation(Qt::ScreenOrientation screenOrient
             qCDebug(lcLipstickCoreLog) << "Setting screen orientation on QWaylandCompositor";
 
         QSize physSize = m_output->physicalSize();
+        // Without a physical size (e.g. a virtual machine) the panel shape comes from its pixel size.
+        if (physSize.isEmpty())
+            physSize = m_output->geometry().size();
         switch(screenOrientation) {
         case Qt::PrimaryOrientation:
             m_output->setTransform(QWaylandOutput::TransformNormal);
