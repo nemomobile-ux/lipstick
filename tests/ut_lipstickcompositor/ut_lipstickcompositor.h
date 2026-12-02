@@ -40,6 +40,7 @@ private slots:
     void testSetHomeActive();
     void testWindowCountAndGhostWindowCount();
     void testWindowForId();
+    void testUnmappedWindowCanMapAgain();
     void testSurfaceForId();
     void testSetTopmostWindowId();
     void testTopmostWindowProcessAndPolicyApplicationId();
