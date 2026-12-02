@@ -15,6 +15,7 @@
 
 #include <QCoreApplication>
 #include <QWaylandCompositor>
+#include <QWaylandOutput>
 #include <QWaylandSeat>
 #include <QTimer>
 #include <QSGSimpleTextureNode>
@@ -670,7 +671,18 @@ void LipstickCompositorWindow::resize(const QSize &size)
     }
 
     if(this->size() != size) {
-        m_topLevel->sendResizing(size);
+        // A window as big as the screen is maximized. A smaller one (windowed mode of the home screen) gets a plain
+        // size, so the client draws its shadows and borders again.
+        QWaylandOutput *output = compositor() ? compositor()->defaultOutput() : nullptr;
+        if (output && size == output->geometry().size()) {
+            m_topLevel->sendMaximized(size);
+        } else {
+            QList<QWaylandXdgToplevel::State> states = m_topLevel->states();
+            states.removeAll(QWaylandXdgToplevel::MaximizedState);
+            states.removeAll(QWaylandXdgToplevel::FullscreenState);
+            states.removeAll(QWaylandXdgToplevel::ResizingState);
+            m_topLevel->sendConfigure(size, states);
+        }
         emit resized();
     }
 }

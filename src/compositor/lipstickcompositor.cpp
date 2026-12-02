@@ -16,6 +16,7 @@
 
 #include <QWaylandSeat>
 #include <QWaylandKeymap>
+#include <QWaylandXdgDecorationManagerV1>
 #include "lipstickkeymap.h"
 #include <QDesktopServices>
 #include <QtSensors/QOrientationSensor>
@@ -107,6 +108,14 @@ LipstickCompositor::LipstickCompositor()
     m_xdgShell = new QWaylandXdgShell(this);
     connect(m_xdgShell, &QWaylandXdgShell::toplevelCreated, this, &LipstickCompositor::onToplevelCreated);
     connect(m_xdgShell, &QWaylandXdgShell::popupCreated, this, &LipstickCompositor::onPopupCreated);
+
+    // Clients that support xdg-decoration (Qt, foot, SDL) draw no title bar: lipstick draws none either, like phoc.
+    // The extension has no constructor that takes the compositor, so queue the Polish event that initializes it.
+    QWaylandXdgDecorationManagerV1 *decorationManager = new QWaylandXdgDecorationManagerV1();
+    decorationManager->setParent(this);
+    decorationManager->setExtensionContainer(this);
+    decorationManager->setPreferredMode(QWaylandXdgToplevel::ServerSideDecoration);
+    QCoreApplication::postEvent(decorationManager, new QEvent(QEvent::Polish));
 
     m_wm = new QWaylandQtWindowManager(this);
     connect(m_wm, &QWaylandQtWindowManager::openUrl, this,
@@ -248,6 +257,12 @@ void LipstickCompositor::onToplevelCreated(QWaylandXdgToplevel * topLevel, QWayl
         connect(topLevel, &QWaylandXdgToplevel::setFullscreen, this, &LipstickCompositor::surfaceSetFullScreen);
         connect(topLevel, &QWaylandXdgToplevel::activatedChanged, this, &LipstickCompositor::onWindowActivated);
         connect(topLevel, &QWaylandXdgToplevel::setMaximized, this, &LipstickCompositor::onToplevelMaximized);
+        // An app that leaves fullscreen is maximized again.
+        connect(topLevel, &QWaylandXdgToplevel::unsetFullscreen, this, &LipstickCompositor::onToplevelMaximized);
+
+        // Like phoc, start the window maximized at the screen size, before its first buffer: GTK and libadwaita
+        // apps then drop their shadows, rounded corners and resize borders.
+        topLevel->sendMaximized(m_output->geometry().size());
     }
 }
 
