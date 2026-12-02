@@ -105,6 +105,7 @@ VolumeControl::~VolumeControl()
 {
     if (m_hwKeyResource) {
         m_hwKeyResource->deleteResource(ResourcePolicy::ScaleButtonType);
+        s_hwKeysCreated = false;
     }
     delete m_window;
 }
