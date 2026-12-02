@@ -201,6 +201,17 @@ void Ut_LipstickCompositor::testWindowCountAndGhostWindowCount()
     QVERIFY(compositor->windowForId(3) == nullptr);
 }
 
+void Ut_LipstickCompositor::testUnmappedWindowCanMapAgain()
+{
+    // A client that hides a window and shows it again (the Maliit keyboard) unmaps and maps the same surface.
+    // surfaceMapped() returns early for a window that is still marked as mapped, so unmapping must clear the mark.
+    QSignalSpy spy(compositor, qOverload<QObject *>(&LipstickCompositor::windowRemoved));
+    compositor->surfaceUnmapped(gTestWindow);
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(gTestWindow->m_mapped, false);
+    QCOMPARE(compositor->windowCount(), 0);
+}
+
 void Ut_LipstickCompositor::testWindowForId()
 {
     QObject *w = compositor->windowForId(1);

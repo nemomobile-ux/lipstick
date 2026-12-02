@@ -788,6 +788,7 @@ void LipstickCompositor::surfaceUnmapped(LipstickCompositorWindow *item)
         // It was unmapped already so nothing to do
         return;
     }
+    item->m_mapped = false;
 
     emit windowCountChanged();
     emit windowRemoved(item);
