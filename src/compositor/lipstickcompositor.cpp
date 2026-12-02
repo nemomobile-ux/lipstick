@@ -271,9 +271,7 @@ void LipstickCompositor::onPopupCreated(QWaylandXdgPopup *popup, QWaylandXdgSurf
                             - shellSurface->windowGeometry().topLeft());
     }
 
-    connect(popup, &QWaylandXdgPopup::destroyed, this, [this, window]() {
-        window->deleteLater();
-    });
+    connect(popup, &QWaylandXdgPopup::destroyed, window, &QObject::deleteLater);
 }
 
 void LipstickCompositor::onWindowActivated()
