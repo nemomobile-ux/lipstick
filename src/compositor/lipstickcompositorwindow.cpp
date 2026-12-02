@@ -405,6 +405,8 @@ void LipstickCompositorWindow::mousePressEvent(QMouseEvent *event)
                 takeFocus();
             }
         }
+        // The client gets no motion while no button is held: send the press position first.
+        inputDevice->sendMouseMoveEvent(v, event->position(), event->globalPosition());
         inputDevice->sendMousePressEvent(event->button());
     } else {
         event->ignore();
