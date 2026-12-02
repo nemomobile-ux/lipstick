@@ -305,6 +305,20 @@ void Ut_LipstickCompositor::testSetScreenOrientation()
     QCOMPARE(spy.count(), 0);
 }
 
+void Ut_LipstickCompositor::testScreenOrientationWithoutPhysicalSize()
+{
+    // A landscape panel with an unknown physical size: landscape is its normal transform, portrait is rotated.
+    QWaylandOutputMode mode(QSize(1280, 800), 60000);
+    compositor->m_output->addMode(mode, true);
+    compositor->m_output->setCurrentMode(mode);
+    compositor->m_output->setPhysicalSize(QSize());
+
+    compositor->setScreenOrientation(Qt::LandscapeOrientation);
+    QCOMPARE(compositor->m_output->transform(), QWaylandOutput::TransformNormal);
+    compositor->setScreenOrientation(Qt::PortraitOrientation);
+    QCOMPARE(compositor->m_output->transform(), QWaylandOutput::Transform90);
+}
+
 void Ut_LipstickCompositor::testSetSynthesizeBackEvent()
 {
     QCOMPARE(compositor->synthesizeBackEvent(), true);
