@@ -135,6 +135,7 @@ private:
     void imageRelease(QQuickItem *item);
 
     bool canRemove() const;
+    bool isShown() const;
     void tryRemove();
     void refreshMouseRegion();
     void refreshGrabbedKeys();

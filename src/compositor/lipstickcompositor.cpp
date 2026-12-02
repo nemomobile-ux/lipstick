@@ -42,6 +42,7 @@
 #include <private/qguiapplication_p.h>
 #include <QtGui/qpa/qplatformintegration.h>
 #include <QWaylandQuickShellSurfaceItem>
+#include <wayland-server-core.h>
 
 #include <mce/dbus-names.h>
 #include <mce/mode-names.h>
@@ -102,8 +103,12 @@ LipstickCompositor::LipstickCompositor()
     }
     m_window->setVisible(true);
 
-    m_output = new QWaylandQuickOutput(this, m_window);
-    m_output->setSizeFollowsWindow(true);
+    QWaylandQuickOutput *output = new QWaylandQuickOutput(this, m_window);
+    output->setSizeFollowsWindow(true);
+    // windowSwapped() sends the frame callbacks, only to windows on screen.
+    output->setAutomaticFrameCallback(false);
+    m_output = output;
+    connect(m_window, &QQuickWindow::frameSwapped, this, &LipstickCompositor::windowSwapped);
     connect(this, &QWaylandCompositor::surfaceCreated, this, &LipstickCompositor::onSurfaceCreated);
 
     m_xdgShell = new QWaylandXdgShell(this);
@@ -325,7 +330,6 @@ void LipstickCompositor::onSurfaceCreated(QWaylandSurface *surface)
     // Windows are created for xdg_toplevel and xdg_popup surfaces only (onToplevelCreated, onPopupCreated).
     connect(surface, SIGNAL(hasContentChanged()), this, SLOT(onHasContentChanged()));
     connect(surface, SIGNAL(damaged(QRegion)), this, SLOT(surfaceDamaged(QRegion)));
-    connect(surface, SIGNAL(redraw()), this, SLOT(windowSwapped()));
 }
 
 bool LipstickCompositor::openUrl(QWaylandClient *client, const QUrl &url)
@@ -761,9 +765,30 @@ void LipstickCompositor::surfaceSetFullScreen(QWaylandOutput *output)
     xdgShellSurface->sendFullscreen(designatedOutput->geometry().size() / designatedOutput->scaleFactor());
 }
 
+static void sendFrameCallbacks(QQuickItem *item)
+{
+    QWaylandQuickItem *waylandItem = qobject_cast<QWaylandQuickItem *>(item);
+    if (waylandItem && waylandItem->surface()) {
+        waylandItem->surface()->sendFrameCallbacks();
+    }
+    const QList<QQuickItem *> children = item->childItems();
+    for (QQuickItem *child : children) {
+        sendFrameCallbacks(child);
+    }
+}
+
 void LipstickCompositor::windowSwapped()
 {
-    m_output->sendFrameCallbacks();
+    // Only windows that are on screen, directly or as a thumbnail, get frame callbacks, so hidden clients stop
+    // drawing; their callbacks wait until they are shown again. Subsurfaces and popups are child items of their
+    // window. Called after a frame, never while Wayland requests are dispatched: wl_display_flush_clients() may
+    // destroy a client that is gone.
+    for (LipstickCompositorWindow *window : std::as_const(m_windows)) {
+        if (window->isShown()) {
+            sendFrameCallbacks(window);
+        }
+    }
+    wl_display_flush_clients(display());
 }
 
 void LipstickCompositor::windowObjectDestroyed()
