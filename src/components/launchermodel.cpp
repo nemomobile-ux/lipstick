@@ -163,7 +163,9 @@ void LauncherModel::initialize()
 
 LauncherModel::~LauncherModel()
 {
-    _launcherDBus()->deregisterModel(this);
+    if (!_launcherDBus.isDestroyed()) {
+        _launcherDBus()->deregisterModel(this);
+    }
 }
 
 void LauncherModel::onFilesUpdated(const QStringList &added,
