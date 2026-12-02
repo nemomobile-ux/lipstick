@@ -453,7 +453,16 @@ void LipstickCompositor::closeClientForWindowId(int id)
 {
     LipstickCompositorWindow *window = m_windows.value(id, 0);
 
-    if (window && window->surface()) {
+    if (!window || !window->surface()) {
+        return;
+    }
+
+    // The standard close request: GTK, Qt, Kirigami and other apps close the window and quit with their last
+    // window, and may still ask to save first. Only Qt apps bind the Qt window manager extension.
+    QWaylandXdgToplevel *topLevel = window->topLevel();
+    if (topLevel) {
+        topLevel->sendClose();
+    } else {
         QWaylandQtWindowManager *wmExtension = QWaylandQtWindowManager::findIn(this);
         if (wmExtension)
             wmExtension->sendQuitMessage(window->surface()->client());

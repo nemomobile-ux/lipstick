@@ -628,6 +628,11 @@ bool LipstickCompositorWindow::activated()
     return m_topLevel->activated();
 }
 
+QWaylandXdgToplevel *LipstickCompositorWindow::topLevel() const
+{
+    return m_topLevel;
+}
+
 void LipstickCompositorWindow::setTopLevel(QWaylandXdgToplevel* topLevel)
 {
     if(!topLevel) {

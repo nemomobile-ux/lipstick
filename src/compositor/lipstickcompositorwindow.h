@@ -77,6 +77,7 @@ public:
 
     bool activated();
 
+    QWaylandXdgToplevel *topLevel() const;
     void setTopLevel(QWaylandXdgToplevel *topLevel);
     Q_INVOKABLE void setMinimized(const QSize &size);
     Q_INVOKABLE void setMaximized(const QSize &size);
