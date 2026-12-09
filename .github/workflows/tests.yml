@@ -6,42 +6,7 @@ on:
 
 jobs:
   tests:
-    name: Unit tests (${{ matrix.variant }})
-    runs-on: ubuntu-24.04
-    container: opensuse/tumbleweed
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [plain, asan, valgrind]
-    steps:
-      - name: Install build dependencies
-        run: |
-          zypper -n addrepo -f https://download.opensuse.org/repositories/devel:/NemoMobile/openSUSE_Tumbleweed/devel:NemoMobile.repo
-          zypper -n --gpg-auto-import-keys refresh
-          zypper -n install --no-recommends git tar gzip gcc-c++ cmake ninja valgrind
-          zypper -n source-install -d lipstick-qt6
-
-      - uses: actions/checkout@v4
-
-      - name: Configure
-        run: |
-          FLAGS="-Wno-error=sfinae-incomplete"
-          if [ "${{ matrix.variant }}" = "asan" ]; then
-              FLAGS="$FLAGS -fsanitize=address -fno-omit-frame-pointer"
-          fi
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="$FLAGS"
-
-      - name: Build
-        run: cmake --build build
-
-      - name: Test
-        env:
-          QT_QPA_PLATFORM: offscreen
-          # Some tests still compile classes that liblipstick also contains; see tests/CMakeLists.txt.
-          ASAN_OPTIONS: detect_leaks=0:detect_odr_violation=0
-        run: |
-          if [ "${{ matrix.variant }}" = "valgrind" ]; then
-              tests/run-valgrind.sh build
-          else
-              ctest --test-dir build --output-on-failure
-          fi
+    uses: nemomobile-ux/.github/.github/workflows/build-test.yml@v2
+    with:
+      package: lipstick-qt6
+      variants: '["plain", "asan", "valgrind"]'
