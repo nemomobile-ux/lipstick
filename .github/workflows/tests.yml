@@ -9,4 +9,18 @@ jobs:
     uses: nemomobile-ux/.github/.github/workflows/build-test.yml@v2
     with:
       package: lipstick-qt6
-      variants: '["plain", "asan", "valgrind"]'
+      plain: |
+        cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="-Wno-error=sfinae-incomplete"
+        cmake --build build
+        QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
+      asan: |
+        cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_FLAGS="-Wno-error=sfinae-incomplete -fsanitize=address -fno-omit-frame-pointer"
+        cmake --build build
+        # The tests compile some classes that liblipstick also contains: ASan would report them as ODR violations.
+        export ASAN_OPTIONS=detect_leaks=0:detect_odr_violation=0
+        QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
+      valgrind: |
+        cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="-Wno-error=sfinae-incomplete"
+        cmake --build build
+        tests/run-valgrind.sh build
