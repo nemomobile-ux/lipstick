@@ -8,6 +8,16 @@
         <source>System</source>
         <translation>System</translation>
     </message>
+    <message id="qtn_app_launch_failed">
+        <location filename="../src/components/launcheritem.cpp" line="511"/>
+        <source>%1 could not be started</source>
+        <translation>%1 could not be started</translation>
+    </message>
+    <message id="qtn_app_closed_without_window">
+        <location filename="../src/components/launcheritem.cpp" line="592"/>
+        <source>%1 closed before it showed a window</source>
+        <translation>%1 closed before it showed a window</translation>
+    </message>
     <message id="qtn_ener_charging">
         <location filename="../src/notifications/batterynotifier.cpp" line="404"/>
         <source>Charging</source>

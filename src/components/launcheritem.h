@@ -23,6 +23,7 @@
 #include <QStringList>
 #include <QSharedPointer>
 #include <QBasicTimer>
+#include <QElapsedTimer>
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
 #include <QRegExp>
 #else
@@ -122,6 +123,12 @@ public:
 
     void invalidateCaches();
 
+    // Public for the unit test
+    enum LaunchCheck { LaunchKeepWatching, LaunchStopWatching, LaunchFailed };
+    static LaunchCheck checkLaunch(bool processRunning, qint64 msSinceLaunch, qint64 msSinceExit);
+    static bool windowMatchesApp(const QString &windowTitle, const QString &windowAppId,
+                                 const QString &appTitle, const QString &fileId, const QString &program);
+
 signals:
     void itemChanged();
     void isLaunchingChanged();
@@ -134,9 +141,21 @@ signals:
 protected:
     void timerEvent(QTimerEvent *event);
 
+private slots:
+    void checkLaunchWindow(QObject *window);
+
 private:
+    void watchLaunch(qint64 pid, const QString &program);
+    void checkLaunchProcess();
+    void publishLaunchFailure(const QString &body);
+
     QSharedPointer<MDesktopEntry> m_desktopEntry;
     QBasicTimer m_launchingTimeout;
+    QBasicTimer m_launchWatch;
+    QElapsedTimer m_launchTime;
+    QElapsedTimer m_launchExitTime;
+    qint64 m_launchPid;
+    QString m_launchProgram;
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
     QVector<QRegExp> m_mimeTypes;
 #else

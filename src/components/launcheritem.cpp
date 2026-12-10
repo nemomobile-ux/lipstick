@@ -22,6 +22,7 @@
 #include <QFile>
 #include <QDesktopServices>
 #include <QDir>
+#include <QFileInfo>
 #include <QSettings>
 #include <QTimerEvent>
 #include <QRegularExpression>
@@ -33,7 +34,14 @@
 
 #include "launcheritem.h"
 #include "launchermodel.h"
+#include "compositor/lipstickcompositor.h"
+#include "compositor/lipstickcompositorwindow.h"
+#include "notifications/notificationmanager.h"
+#include "notifications/lipsticknotification.h"
 #include <logging.h>
+
+#include <cerrno>
+#include <signal.h>
 
 #ifdef HAVE_CONTENTACTION
 #include <contentaction.h>
@@ -46,8 +54,16 @@
 const auto DesktopEntryGroup = QStringLiteral("Desktop Entry");
 const auto DBusActivatableKey = QStringLiteral("DBusActivatable");
 
+// While an app starts, its process is checked this often
+const int LaunchWatchIntervalMs = 500;
+// A process may exit on purpose and leave the window to another one (xdg-open, an instance that runs already)
+const int LaunchExitGraceMs = 3000;
+// A process that runs this long without a window is left alone
+const int LaunchWatchMaxMs = 30000;
+
 LauncherItem::LauncherItem(const QString &filePath, QObject *parent)
     : QObject(parent)
+    , m_launchPid(0)
     , m_isLaunching(false)
     , m_isUpdating(false)
     , m_isTemporary(false)
@@ -66,6 +82,7 @@ LauncherItem::LauncherItem(const QString &filePath, QObject *parent)
 LauncherItem::LauncherItem(const QString &packageName, const QString &label,
         const QString &iconPath, const QString &desktopFile, QObject *parent)
     : QObject(parent)
+    , m_launchPid(0)
     , m_isLaunching(false)
     , m_isUpdating(false)
     , m_isTemporary(false)
@@ -490,10 +507,101 @@ void LauncherItem::launchWithArguments(const QStringList &arguments)
     qint64 pid = 0;
     if (!process.startDetached(&pid)) {
         qWarning() << "Failed to execute" << filename() << process.errorString();
+        //% "%1 could not be started"
+        publishLaunchFailure(qtTrId("qtn_app_launch_failed").arg(title()));
+        return;
     }
+    watchLaunch(pid, program);
 #endif
 
     setIsLaunching(true);
+}
+
+LauncherItem::LaunchCheck LauncherItem::checkLaunch(bool processRunning, qint64 msSinceLaunch, qint64 msSinceExit)
+{
+    if (processRunning) {
+        return msSinceLaunch < LaunchWatchMaxMs ? LaunchKeepWatching : LaunchStopWatching;
+    }
+    return msSinceExit < LaunchExitGraceMs ? LaunchKeepWatching : LaunchFailed;
+}
+
+// Same matching as the launch spinner of the home screen: title, xdg app_id = desktop file id or program name
+bool LauncherItem::windowMatchesApp(const QString &windowTitle, const QString &windowAppId,
+                                    const QString &appTitle, const QString &fileId, const QString &program)
+{
+    if (!windowTitle.isEmpty() && windowTitle == appTitle) {
+        return true;
+    }
+    if (windowAppId.isEmpty()) {
+        return false;
+    }
+    QString desktopId = fileId;
+    if (desktopId.endsWith(QLatin1String(".desktop"))) {
+        desktopId.chop(8);
+    }
+    return windowAppId == desktopId || windowAppId == program;
+}
+
+void LauncherItem::watchLaunch(qint64 pid, const QString &program)
+{
+    m_launchPid = pid;
+    m_launchProgram = QFileInfo(program).fileName();
+    m_launchTime.start();
+    m_launchExitTime.invalidate();
+    m_launchWatch.start(LaunchWatchIntervalMs, this);
+
+    LipstickCompositor *compositor = LipstickCompositor::instance();
+    if (compositor) {
+        connect(compositor, static_cast<void (LipstickCompositor::*)(QObject *)>(&LipstickCompositor::windowAdded),
+                this, &LauncherItem::checkLaunchWindow, Qt::UniqueConnection);
+        connect(compositor, &LipstickCompositor::windowRaised,
+                this, &LauncherItem::checkLaunchWindow, Qt::UniqueConnection);
+    }
+}
+
+void LauncherItem::checkLaunchWindow(QObject *window)
+{
+    LipstickCompositorWindow *compositorWindow = qobject_cast<LipstickCompositorWindow *>(window);
+    if (!m_launchWatch.isActive() || !compositorWindow) {
+        return;
+    }
+    QString appId = compositorWindow->topLevel() ? compositorWindow->topLevel()->appId() : QString();
+    if (windowMatchesApp(compositorWindow->title(), appId, title(), fileID(), m_launchProgram)) {
+        m_launchWatch.stop();
+    }
+}
+
+void LauncherItem::checkLaunchProcess()
+{
+    // lipstick is not the parent of the detached process: kill() with signal 0 only checks that the pid exists
+    bool processRunning = kill(m_launchPid, 0) == 0 || errno != ESRCH;
+    if (!processRunning && !m_launchExitTime.isValid()) {
+        m_launchExitTime.start();
+    }
+    qint64 msSinceExit = m_launchExitTime.isValid() ? m_launchExitTime.elapsed() : 0;
+
+    LaunchCheck check = checkLaunch(processRunning, m_launchTime.elapsed(), msSinceExit);
+    if (check == LaunchKeepWatching) {
+        return;
+    }
+    m_launchWatch.stop();
+    if (check == LaunchFailed) {
+        qWarning() << "Process of" << filename() << "exited before it showed a window";
+        setIsLaunching(false);
+        //% "%1 closed before it showed a window"
+        publishLaunchFailure(qtTrId("qtn_app_closed_without_window").arg(title()));
+    }
+}
+
+void LauncherItem::publishLaunchFailure(const QString &body)
+{
+    QVariantHash hints;
+    hints.insert(LipstickNotification::HINT_TRANSIENT, true);
+    hints.insert(LipstickNotification::HINT_FEEDBACK, "general_warning");
+
+    NotificationManager *manager = NotificationManager::instance();
+    manager->Notify(manager->systemApplicationName(), 0, QLatin1String("icon-system-warning"), QString(), body,
+                    QStringList(), hints, -1);
 }
 
 bool LauncherItem::isStillValid()
@@ -606,6 +714,8 @@ void LauncherItem::timerEvent(QTimerEvent *event)
 {
     if (event->timerId() == m_launchingTimeout.timerId()) {
         setIsLaunching(false);
+    } else if (event->timerId() == m_launchWatch.timerId()) {
+        checkLaunchProcess();
     } else {
         QObject::timerEvent(event);
     }
