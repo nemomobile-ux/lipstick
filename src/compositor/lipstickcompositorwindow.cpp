@@ -171,6 +171,12 @@ QString LipstickCompositorWindow::title() const
     return m_title;
 }
 
+// The xdg_toplevel app_id; by convention the name of the app's desktop file without ".desktop"
+QString LipstickCompositorWindow::appId() const
+{
+    return m_topLevel ? m_topLevel->appId() : QString();
+}
+
 void LipstickCompositorWindow::imageAddref(QQuickItem *item)
 {
     Q_ASSERT(!m_refs.contains(item));
@@ -643,9 +649,12 @@ void LipstickCompositorWindow::setTopLevel(QWaylandXdgToplevel* topLevel)
 
     if(m_topLevel) {
         disconnect(m_topLevel, &QWaylandXdgToplevel::activatedChanged, this, &LipstickCompositorWindow::activatedChanged);
+        disconnect(m_topLevel, &QWaylandXdgToplevel::appIdChanged, this, &LipstickCompositorWindow::appIdChanged);
     }
     m_topLevel = topLevel;
     connect(m_topLevel, &QWaylandXdgToplevel::activatedChanged, this, &LipstickCompositorWindow::activatedChanged);
+    connect(m_topLevel, &QWaylandXdgToplevel::appIdChanged, this, &LipstickCompositorWindow::appIdChanged);
+    emit appIdChanged();
 }
 
 void LipstickCompositorWindow::setMinimized(const QSize &size)

@@ -35,6 +35,7 @@ class LIPSTICK_EXPORT LipstickCompositorWindow : public QWaylandQuickItem
 
     Q_PROPERTY(QString category READ category CONSTANT)
     Q_PROPERTY(QString title READ title NOTIFY titleChanged)
+    Q_PROPERTY(QString appId READ appId NOTIFY appIdChanged)
     Q_PROPERTY(qint64 processId READ processId CONSTANT)
 
     Q_PROPERTY(QRect mouseRegionBounds READ mouseRegionBounds NOTIFY mouseRegionBoundsChanged)
@@ -61,6 +62,7 @@ public:
 
     QString category() const;
     virtual QString title() const;
+    QString appId() const;
     virtual bool isInProcess() const;
 
     QRect mouseRegionBounds() const;
@@ -108,6 +110,7 @@ protected:
 signals:
     void userDataChanged();
     void titleChanged();
+    void appIdChanged();
     void delayRemoveChanged();
     void mouseRegionBoundsChanged();
     void committed();
