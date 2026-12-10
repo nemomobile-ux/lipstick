@@ -289,11 +289,11 @@ bool LauncherItem::isLaunching() const
 void LauncherItem::setIsLaunching(bool isLaunching)
 {
     if (isLaunching) {
-        // This is a failsafe to allow launching again after 5 seconds in case the application crashes on startup and no window is ever created
+        // This is a failsafe to allow launching again after 15 seconds in case the application crashes on startup and no window is ever created
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-        m_launchingTimeout.start(5000, this);
+        m_launchingTimeout.start(15000, this);
 #else
-        m_launchingTimeout.start(5000, this);
+        m_launchingTimeout.start(15000, this);
 #endif
     } else {
         m_launchingTimeout.stop();
