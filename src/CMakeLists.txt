@@ -260,6 +260,17 @@ qt6_add_translation(QM_FILES ${TS_FILES})
 add_custom_target(translations DEPENDS ${QM_FILES})
 add_dependencies(lipstick-qt6 translations)
 
+# Engineering English: the //% texts of all qtTrId() ids. HomeApplication loads lipstick_eng_en.qm before the
+# language file, so a language without a lipstick translation (en_US) shows English instead of the ids.
+file(GLOB_RECURSE ENG_EN_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/*.cpp ${CMAKE_CURRENT_SOURCE_DIR}/*.qml)
+add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/lipstick_eng_en.qm
+    COMMAND Qt6::lupdate -silent -locations none ${CMAKE_CURRENT_SOURCE_DIR}
+        -ts ${CMAKE_CURRENT_BINARY_DIR}/lipstick_eng_en.ts
+    COMMAND Qt6::lrelease -silent ${CMAKE_CURRENT_BINARY_DIR}/lipstick_eng_en.ts
+        -qm ${CMAKE_CURRENT_BINARY_DIR}/lipstick_eng_en.qm
+    DEPENDS ${ENG_EN_SOURCES})
+add_custom_target(eng_en ALL DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/lipstick_eng_en.qm)
+
 install(TARGETS ${PACKAGE} LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(FILES ${PUBLICHEADERS} DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/lipstick-qt6)
 install(FILES lipstick.conf DESTINATION /etc/dbus-1/system.d)
@@ -268,4 +279,5 @@ install(DIRECTORY notificationcategories
     DESTINATION ${CMAKE_INSTALL_DATADIR}/lipstick/notificationcategories
     FILES_MATCHING PATTERN "*.conf")
 install(FILES androidnotificationpriorities DESTINATION ${CMAKE_INSTALL_DATADIR}/lipstick)
-install(FILES ${QM_FILES} DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/translations)
+install(FILES ${QM_FILES} ${CMAKE_CURRENT_BINARY_DIR}/lipstick_eng_en.qm
+    DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/translations)
