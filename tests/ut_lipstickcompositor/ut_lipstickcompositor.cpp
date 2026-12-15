@@ -319,6 +319,43 @@ void Ut_LipstickCompositor::testScreenOrientationWithoutPhysicalSize()
     QCOMPARE(compositor->m_output->transform(), QWaylandOutput::Transform90);
 }
 
+void Ut_LipstickCompositor::testWindowContentRotation()
+{
+    QQuickItem screen;
+    LipstickCompositorWindow window(10, "", nullptr);
+    window.setParentItem(&screen);
+    window.setSize(QSizeF(720, 1440));
+    QCOMPARE(window.contentOrientation(), Qt::PrimaryOrientation);
+    QCOMPARE(window.rotatedSize(QSize(720, 1440)), QSize(720, 1440));
+
+    QSignalSpy spy(&window, &LipstickCompositorWindow::contentRotationChanged);
+    window.setContentRotation(90);
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(window.rotatedSize(QSize(720, 1440)), QSize(1440, 720));
+
+    // The client draws its first buffer in the new shape: the window covers the portrait screen again.
+    window.setSize(QSizeF(1440, 720));
+    QCOMPARE(window.mapRectToItem(&screen, window.boundingRect()), QRectF(0, 0, 720, 1440));
+    // The top left corner of the content is at the top right of the screen, as for the home screen. Touch points
+    // take the opposite way.
+    QCOMPARE(window.mapToItem(&screen, QPointF(0, 0)), QPointF(720, 0));
+    QCOMPARE(window.mapFromItem(&screen, QPointF(720, 100)), QPointF(100, 0));
+
+    window.setContentRotation(-90);
+    QCOMPARE(window.contentRotation(), 270);
+    QCOMPARE(window.mapToItem(&screen, QPointF(0, 0)), QPointF(0, 1440));
+
+    // Not a quarter turn: ignored
+    QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Not a multiple of 90"));
+    window.setContentRotation(45);
+    QCOMPARE(window.contentRotation(), 270);
+
+    window.setContentRotation(0);
+    window.setSize(QSizeF(720, 1440));
+    QCOMPARE(window.mapToItem(&screen, QPointF(0, 0)), QPointF(0, 0));
+    QCOMPARE(window.rotatedSize(QSize(720, 1440)), QSize(720, 1440));
+}
+
 void Ut_LipstickCompositor::testSetSynthesizeBackEvent()
 {
     QCOMPARE(compositor->synthesizeBackEvent(), true);

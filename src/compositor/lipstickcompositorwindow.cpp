@@ -17,6 +17,7 @@
 #include <QWaylandCompositor>
 #include <QWaylandOutput>
 #include <QWaylandSeat>
+#include <private/qeventpoint_p.h>
 #include <QTimer>
 #include <QSGSimpleTextureNode>
 #include <QEvent>
@@ -40,6 +41,7 @@ LipstickCompositorWindow::LipstickCompositorWindow(int windowId, const QString &
     , m_interceptingTouch(false)
     , m_mapped(false)
     , m_focusOnTouch(false)
+    , m_contentRotation(0)
     , m_notificationMode(0)
     , m_topLevel(nullptr)
     , m_popup(nullptr)
@@ -51,9 +53,14 @@ LipstickCompositorWindow::LipstickCompositorWindow(int windowId, const QString &
     connect(this, SIGNAL(enabledChanged()), SLOT(handleTouchCancel()));
     connect(this, SIGNAL(touchEventsEnabledChanged()), SLOT(handleTouchCancel()));
 
+    connect(this, &QQuickItem::widthChanged, this, &LipstickCompositorWindow::updateRotatedPosition);
+    connect(this, &QQuickItem::heightChanged, this, &LipstickCompositorWindow::updateRotatedPosition);
+
     if(surface) {
         connect(surface, SIGNAL(surfaceDestroyed()), this, SLOT(deleteLater()));
         connect(surface, &QWaylandSurface::configure, this, &LipstickCompositorWindow::configure);
+        connect(surface, &QWaylandSurface::contentOrientationChanged,
+                this, &LipstickCompositorWindow::contentOrientationChanged);
 
         m_processId = surface->client()->processId();
         setSurface(surface);
@@ -299,7 +306,12 @@ bool LipstickCompositorWindow::eventFilter(QObject *obj, QEvent *event)
             // handling is maintained.
             if (te->touchPointStates() & (Qt::TouchPointPressed | Qt::TouchPointReleased))
                 return false;
-            handleTouchEvent(static_cast<QTouchEvent *>(event));
+            // QQuickWindow did not deliver this event, so the points still have the position in the scene.
+            for (int i = 0; i < te->pointCount(); ++i) {
+                QEventPoint &point = te->point(i);
+                QMutableEventPoint::setPosition(point, mapFromScene(point.scenePosition()));
+            }
+            handleTouchEvent(te);
             return true;
         }
         case QEvent::TouchEnd: // Intentional fall through...
@@ -675,7 +687,7 @@ void LipstickCompositorWindow::setMaximized(const QSize &size)
     }
 
     if(!m_topLevel->maximized()) {
-        m_topLevel->sendMaximized(size);
+        m_topLevel->sendMaximized(rotatedSize(size));
     }
 }
 
@@ -686,7 +698,7 @@ void LipstickCompositorWindow::setFullscreen(const QSize &size)
     }
 
     if(!m_topLevel->fullscreen()) {
-        m_topLevel->sendFullscreen(size);
+        m_topLevel->sendFullscreen(rotatedSize(size));
     }
 }
 
@@ -718,18 +730,19 @@ void LipstickCompositorWindow::resize(const QSize &size)
         return;
     }
 
-    if(this->size() != size) {
+    if(this->size() != rotatedSize(size)) {
+        // The size is the one on the screen, also for a rotated window.
         // A window as big as the screen is maximized. A smaller one (windowed mode of the home screen) gets a plain
         // size, so the client draws its shadows and borders again.
         QWaylandOutput *output = compositor() ? compositor()->defaultOutput() : nullptr;
         if (output && size == output->geometry().size()) {
-            m_topLevel->sendMaximized(size);
+            m_topLevel->sendMaximized(rotatedSize(size));
         } else {
             QList<QWaylandXdgToplevel::State> states = m_topLevel->states();
             states.removeAll(QWaylandXdgToplevel::MaximizedState);
             states.removeAll(QWaylandXdgToplevel::FullscreenState);
             states.removeAll(QWaylandXdgToplevel::ResizingState);
-            m_topLevel->sendConfigure(size, states);
+            m_topLevel->sendConfigure(rotatedSize(size), states);
         }
         emit resized();
     }
@@ -748,6 +761,66 @@ void LipstickCompositorWindow::setBufferScale(qreal scale)
     m_bufferScale = scale;
 
     emit bufferScaleChanged();
+}
+
+Qt::ScreenOrientation LipstickCompositorWindow::contentOrientation() const
+{
+    return surface() ? surface()->contentOrientation() : Qt::PrimaryOrientation;
+}
+
+int LipstickCompositorWindow::contentRotation() const
+{
+    return m_contentRotation;
+}
+
+void LipstickCompositorWindow::setContentRotation(int angle)
+{
+    if (angle % 90 != 0) {
+        qWarning() << Q_FUNC_INFO << "Not a multiple of 90:" << angle;
+        return;
+    }
+    angle = (angle % 360 + 360) % 360;
+    if (m_contentRotation == angle) {
+        return;
+    }
+
+    const bool transpose = (m_contentRotation - angle) % 180 != 0;
+    m_contentRotation = angle;
+    setRotation(angle);
+    setPosition(QPointF(0, 0));
+    if (surface()) {
+        // Drop a size that was set for the old shape (maximize request, opening animation), follow the client's buffer
+        resetWidth();
+        resetHeight();
+    }
+    updateRotatedPosition();
+
+    if (transpose && m_topLevel) {
+        // Keep the states: a maximized window stays maximized, a fullscreen one (video) fullscreen. The item may
+        // still have the size from before the last rotation, so use the screen size for both.
+        QWaylandOutput *output = compositor() ? compositor()->defaultOutput() : nullptr;
+        QSize newSize = size().toSize().transposed();
+        if (output && (m_topLevel->maximized() || m_topLevel->fullscreen())) {
+            newSize = rotatedSize(output->geometry().size());
+        }
+        m_topLevel->sendConfigure(newSize, m_topLevel->states());
+    }
+    emit contentRotationChanged();
+}
+
+QSize LipstickCompositorWindow::rotatedSize(const QSize &size) const
+{
+    return m_contentRotation % 180 == 0 ? size : size.transposed();
+}
+
+// The item rotates around its center: move it, so that the top left corner on the screen stays at the parent's origin.
+void LipstickCompositorWindow::updateRotatedPosition()
+{
+    if (m_contentRotation % 180 == 0) {
+        return;
+    }
+    const qreal offset = (height() - width()) / 2;
+    setPosition(QPointF(offset, -offset));
 }
 
 QVariantMap LipstickCompositorWindow::windowProperties() const

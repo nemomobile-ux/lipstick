@@ -47,6 +47,7 @@ private slots:
     void testSetTopmostWindowOrientation();
     void testSetScreenOrientation();
     void testScreenOrientationWithoutPhysicalSize();
+    void testWindowContentRotation();
     void testSetSynthesizeBackEvent();
     void testReactOnDisplayStateChanges();
     void testDisplayDimmedAndDisplayAmbient();
