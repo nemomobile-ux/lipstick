@@ -28,6 +28,7 @@
 #include <QRegularExpressionMatch>
 #include <QUrl>
 
+#include <MDConfItem>
 #include <mdesktopentry.h>
 #include <mremoteaction.h>
 
@@ -289,12 +290,10 @@ bool LauncherItem::isLaunching() const
 void LauncherItem::setIsLaunching(bool isLaunching)
 {
     if (isLaunching) {
-        // This is a failsafe to allow launching again after 15 seconds in case the application crashes on startup and no window is ever created
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-        m_launchingTimeout.start(15000, this);
-#else
-        m_launchingTimeout.start(15000, this);
-#endif
+        // This is a failsafe to allow launching again in case the application crashes on startup and no window is ever created.
+        // The time is in seconds. A tap before that would start a second process of an application that is only slow.
+        const int timeout = MDConfItem(QStringLiteral("/lipstick/launchTimeout")).value(30).toInt();
+        m_launchingTimeout.start(timeout * 1000, this);
     } else {
         m_launchingTimeout.stop();
     }
