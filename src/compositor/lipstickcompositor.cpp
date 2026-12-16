@@ -320,9 +320,9 @@ void LipstickCompositor::onToplevelMaximized()
     QRect geom = m_output->geometry();
 
     window->setPosition(geom.topLeft());
-    window->setSize(geom.size());
+    window->setSize(window->rotatedSize(geom.size()));
 
-    toplevel->sendMaximized(geom.size());
+    toplevel->sendMaximized(window->rotatedSize(geom.size()));
 }
 
 void LipstickCompositor::onSurfaceCreated(QWaylandSurface *surface)
@@ -771,7 +771,12 @@ void LipstickCompositor::surfaceSetFullScreen(QWaylandOutput *output)
     if (!designatedOutput)
         return;
 
-    xdgShellSurface->sendFullscreen(designatedOutput->geometry().size() / designatedOutput->scaleFactor());
+    QSize size = designatedOutput->geometry().size() / designatedOutput->scaleFactor();
+    LipstickCompositorWindow *window = surfaceWindow(xdgShellSurface->xdgSurface()->surface());
+    if (window) {
+        size = window->rotatedSize(size);
+    }
+    xdgShellSurface->sendFullscreen(size);
 }
 
 static void sendFrameCallbacks(QQuickItem *item)

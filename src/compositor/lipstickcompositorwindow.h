@@ -44,6 +44,10 @@ class LIPSTICK_EXPORT LipstickCompositorWindow : public QWaylandQuickItem
     Q_PROPERTY(uint notificationMode READ notificationMode WRITE setNotificationMode NOTIFY notificationModeChanged)
 
     Q_PROPERTY(bool activated READ activated NOTIFY activatedChanged)
+    // Orientation of the buffer as the client announces it; a client that rotates its content itself sets it
+    Q_PROPERTY(Qt::ScreenOrientation contentOrientation READ contentOrientation NOTIFY contentOrientationChanged)
+    // Angle (0, 90, 180, 270) the home screen rotates the window by; at 90 and 270 the client gets a transposed size
+    Q_PROPERTY(int contentRotation READ contentRotation WRITE setContentRotation NOTIFY contentRotationChanged)
     Q_PROPERTY(QVariantMap windowProperties READ windowProperties WRITE setWindowProperties NOTIFY windowPropertiesChanged)
 
 public:
@@ -91,6 +95,13 @@ public:
     qreal bufferScale() const;
     void setBufferScale(qreal scale);
 
+    Qt::ScreenOrientation contentOrientation() const;
+
+    int contentRotation() const;
+    void setContentRotation(int angle);
+    // The size that the client has to draw to cover the given size on the screen
+    QSize rotatedSize(const QSize &size) const;
+
     QVariantMap windowProperties() const;
     void setWindowProperties(const QVariantMap &newWindowProperties);
 
@@ -120,6 +131,8 @@ signals:
     void resized();
     void bufferScaleChanged();
     void activatedChanged();
+    void contentOrientationChanged();
+    void contentRotationChanged();
 
     void windowPropertiesChanged();
 
@@ -127,6 +140,7 @@ private slots:
     void handleTouchCancel();
     void killProcess();
     void configure();
+    void updateRotatedPosition();
 
 private:
     friend class LipstickCompositor;
@@ -170,6 +184,7 @@ private:
     QVector<QQuickItem *> m_refs;
     QRectF m_sourceRect;
     qreal m_bufferScale;
+    int m_contentRotation;
     uint m_notificationMode;
     QPointer<QWaylandXdgToplevel> m_topLevel;
     QVariantMap m_windowProperties;
