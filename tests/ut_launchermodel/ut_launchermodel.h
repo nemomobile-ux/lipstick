@@ -28,6 +28,7 @@ private slots:
     void cleanup();
     void testUpdating();
     void testUpdatingFileAppears();
+    void testLaunchTimeout();
 
 private:
     LauncherModel *launcherModel;

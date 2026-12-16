@@ -12,6 +12,7 @@
 **
 ****************************************************************************/
 
+#include <MDConfItem>
 #include <QtTest/QtTest>
 
 #include "launcheritem.h"
@@ -115,6 +116,14 @@ MDesktopEntry::value(const QString &group, const QString &key) const
     return QString();
 }
 
+// Configured values by key; the definition here preempts the one of libmlite
+static QHash<QString, QVariant> configuration;
+
+QVariant MDConfItem::value(const QVariant &defaultValue) const
+{
+    return configuration.value(key(), defaultValue);
+}
+
 bool QFile::exists() const
 {
     return true;
@@ -198,6 +207,23 @@ void Ut_LauncherModel::testUpdatingFileAppears()
 
     QVERIFY(launcherModel->packageInModel("somepackage") == NULL);
     QVERIFY(launcherModel->temporaryItemToReplace() == NULL);
+}
+
+void Ut_LauncherModel::testLaunchTimeout()
+{
+    LauncherItem item;
+
+    // The default time is much longer than this test
+    item.setIsLaunching(true);
+    QTest::qWait(1500);
+    QVERIFY(item.isLaunching());
+    item.setIsLaunching(false);
+
+    configuration.insert("/lipstick/launchTimeout", 1);
+    item.setIsLaunching(true);
+    QVERIFY(item.isLaunching());
+    QTRY_VERIFY_WITH_TIMEOUT(!item.isLaunching(), 3000);
+    configuration.clear();
 }
 
 QTEST_MAIN(Ut_LauncherModel)
