@@ -32,6 +32,7 @@ private slots:
     void testEventFilter();
     void testAcquireKeys();
     void testMaximumVolume();
+    void testVolumeIsLimited();
     void testCallActive();
 
 private:

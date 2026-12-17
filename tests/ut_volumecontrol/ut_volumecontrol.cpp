@@ -189,6 +189,23 @@ void Ut_VolumeControl::testMaximumVolume()
     QCOMPARE(volumeControl->volume(), 2);
 }
 
+void Ut_VolumeControl::testVolumeIsLimited()
+{
+    volumeControl->setVolume(15);
+    QCOMPARE(volumeControl->volume(), 10);
+    QCOMPARE(gPulseAudioControlStub->stubLastCallTo("setVolume").parameter<int>(0), 10);
+
+    volumeControl->setVolume(-3);
+    QCOMPARE(volumeControl->volume(), 0);
+    QCOMPARE(gPulseAudioControlStub->stubLastCallTo("setVolume").parameter<int>(0), 0);
+
+    // Without a confirmed warning the safe volume is the limit
+    volumeControl->handleHighVolume(6);
+    volumeControl->setVolume(9);
+    QCOMPARE(volumeControl->volume(), 6);
+    QCOMPARE(gPulseAudioControlStub->stubLastCallTo("setVolume").parameter<int>(0), 6);
+}
+
 void Ut_VolumeControl::testCallActive()
 {
     QSignalSpy signalSpy(volumeControl, SIGNAL(callActiveChanged()));
