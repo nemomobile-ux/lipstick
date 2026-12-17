@@ -144,9 +144,7 @@ void PulseAudioPrivateLoop::sinkInfoCallback(
 
     auto self = static_cast<PulseAudioPrivateLoop*>(userdata);
 
-    int volume = static_cast<int>(
-        pa_cvolume_avg(&info->volume) * 100 / PA_VOLUME_NORM
-    );
+    int volume = toPercent(info->volume);
 
     if (volume != self->m_lastVolume) {
         self->m_lastVolume = volume;
@@ -311,12 +309,9 @@ void PulseAudioPrivateLoop::setVolume(int percent)
     }
 
     m_lastVolume = percent;
+    // One channel sets all channels of the sink; two channels are refused by a mono sink
     pa_cvolume volume;
-    pa_cvolume_set(
-        &volume,
-        2,
-        pa_sw_volume_from_linear(m_lastVolume / 100.0)
-        );
+    pa_cvolume_set(&volume, 1, fromPercent(m_lastVolume));
 
     pa_context_set_sink_volume_by_name(
         m_context,
