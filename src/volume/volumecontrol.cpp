@@ -150,7 +150,7 @@ void VolumeControl::setVolume(int volume)
     }
 
     if (newVolume != m_volume) {
-        m_volume = volume;
+        m_volume = newVolume;
         m_pulseAudioControl->setVolume(m_volume);
         emit volumeChanged();
     }
