@@ -16,6 +16,16 @@ public:
     int currentVolume() const { return m_lastVolume; }
     void requestVolume();
 
+    // Percent on the scale of PulseAudio, which follows how loud the sound seems; also used by pactl and desktops
+    static int toPercent(const pa_cvolume &volume)
+    {
+        return qRound(pa_cvolume_avg(&volume) * 100.0 / PA_VOLUME_NORM);
+    }
+    static pa_volume_t fromPercent(int percent)
+    {
+        return static_cast<pa_volume_t>(qRound(percent * (PA_VOLUME_NORM / 100.0)));
+    }
+
     void setMute(bool muted);
     bool isMuted() const { return m_lastMuted; }
 
