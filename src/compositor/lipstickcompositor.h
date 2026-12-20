@@ -160,11 +160,7 @@ public:
     {
         openUrl(QUrl(url));
     }
-    Q_INVOKABLE bool openUrl(const QUrl &url)
-    {
-        openUrlRequested(url);
-        return true;
-    }
+    Q_INVOKABLE bool openUrl(const QUrl &url);
     void checkMimeSupported(const QString &mimeType, const QDBusMessage &message,
                             const QDBusConnection &connection);
     void checkUrlSupported(const QString &url, const QDBusMessage &message,

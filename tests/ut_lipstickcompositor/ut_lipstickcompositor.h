@@ -17,6 +17,7 @@
 #define UT_LIPSTICKCOMPOSITOR_H
 
 #include <QtTest/QtTest>
+#include <QDBusObjectPath>
 
 class LipstickCompositor;
 class LipstickCompositorWindow;
@@ -25,6 +26,25 @@ class TouchScreen;
 // Global test windows — visible to all test methods in this TU.
 extern LipstickCompositorWindow *gTestWindow;
 extern LipstickCompositorWindow *gGhostWindow;
+
+// Stands in for xdg-desktop-portal: records the URIs given to org.freedesktop.portal.OpenURI.OpenURI.
+class FakeOpenUriPortal : public QObject
+{
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.portal.OpenURI")
+
+public:
+    QStringList uris;
+
+public slots:
+    QDBusObjectPath OpenURI(const QString &parentWindow, const QString &uri, const QVariantMap &options)
+    {
+        Q_UNUSED(parentWindow);
+        Q_UNUSED(options);
+        uris.append(uri);
+        return QDBusObjectPath(QStringLiteral("/org/freedesktop/portal/desktop/request/1_1/t"));
+    }
+};
 
 class Ut_LipstickCompositor : public QObject
 {
@@ -56,6 +76,8 @@ private slots:
     void testRespondSupportCheckForUnknownRequest();
     void testSetUpdatesEnabledNowCompletes();
     void testEventWithoutBackSynthesis();
+    void testOpenUrlWithoutHandlerUsesPortal();
+    void testOpenUrlWithHandlerEmitsSignal();
 
 private:
     LipstickCompositor *compositor;
