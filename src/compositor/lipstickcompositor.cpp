@@ -25,6 +25,7 @@
 #include <QSettings>
 #include <QMimeData>
 #include <QVariantList>
+#include <QDBusPendingCallWatcher>
 #include <QtGui/qpa/qplatformnativeinterface.h>
 #include "homeapplication.h"
 #include "touchscreen/touchscreen.h"
@@ -335,8 +336,30 @@ void LipstickCompositor::onSurfaceCreated(QWaylandSurface *surface)
 bool LipstickCompositor::openUrl(QWaylandClient *client, const QUrl &url)
 {
     Q_UNUSED(client);
-    openUrlRequested(url);
+    return openUrl(url);
+}
 
+bool LipstickCompositor::openUrl(const QUrl &url)
+{
+    if (isSignalConnected(QMetaMethod::fromSignal(&LipstickCompositor::openUrlRequested))) {
+        emit openUrlRequested(url);
+        return true;
+    }
+
+    // No home screen handles the URL: ask xdg-desktop-portal, as a Qt app does on other desktops. The portal opens
+    // the default application of the scheme or file type (mimeapps.list, MimeType in the desktop files).
+    QDBusMessage message = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.portal.Desktop"),
+                                                          QStringLiteral("/org/freedesktop/portal/desktop"),
+                                                          QStringLiteral("org.freedesktop.portal.OpenURI"),
+                                                          QStringLiteral("OpenURI"));
+    message << QString() << url.toString() << QVariantMap();
+    QDBusPendingCallWatcher *watcher
+            = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(message), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [url](QDBusPendingCallWatcher *call) {
+        if (call->isError())
+            qWarning() << "Cannot open" << url << "with xdg-desktop-portal:" << call->error().message();
+        call->deleteLater();
+    });
     return true;
 }
 

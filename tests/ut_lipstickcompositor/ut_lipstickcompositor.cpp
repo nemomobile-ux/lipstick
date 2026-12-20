@@ -158,7 +158,7 @@ void Ut_LipstickCompositor::testSetHomeActive()
     QSignalSpy spy(compositor, &LipstickCompositor::homeActiveChanged);
     compositor->setHomeActive(false);
     QCOMPARE(compositor->homeActive(), false);
-    QCOMPARE(spy.count(), 1);
+    QCOMPARE(spy.size(), 1);
 
     // Setting the same value should not emit the signal.
     spy.clear();
@@ -167,7 +167,7 @@ void Ut_LipstickCompositor::testSetHomeActive()
 
     compositor->setHomeActive(true);
     QCOMPARE(compositor->homeActive(), true);
-    QCOMPARE(spy.count(), 1);
+    QCOMPARE(spy.size(), 1);
 }
 
 void Ut_LipstickCompositor::testWindowCountAndGhostWindowCount()
@@ -207,7 +207,7 @@ void Ut_LipstickCompositor::testUnmappedWindowCanMapAgain()
     // surfaceMapped() returns early for a window that is still marked as mapped, so unmapping must clear the mark.
     QSignalSpy spy(compositor, qOverload<QObject *>(&LipstickCompositor::windowRemoved));
     compositor->surfaceUnmapped(gTestWindow);
-    QCOMPARE(spy.count(), 1);
+    QCOMPARE(spy.size(), 1);
     QCOMPARE(gTestWindow->m_mapped, false);
     QCOMPARE(compositor->windowCount(), 0);
 }
@@ -243,7 +243,7 @@ void Ut_LipstickCompositor::testSetTopmostWindowId()
     QSignalSpy spy(compositor, &LipstickCompositor::topmostWindowIdChanged);
     compositor->setTopmostWindowId(1);
     QCOMPARE(compositor->topmostWindowId(), 1);
-    QCOMPARE(spy.count(), 1);
+    QCOMPARE(spy.size(), 1);
 
     // Setting the same value should not emit.
     spy.clear();
@@ -282,7 +282,7 @@ void Ut_LipstickCompositor::testSetTopmostWindowOrientation()
     QSignalSpy spy(compositor, &LipstickCompositor::topmostWindowOrientationChanged);
     compositor->setTopmostWindowOrientation(Qt::LandscapeOrientation);
     QCOMPARE(compositor->topmostWindowOrientation(), Qt::LandscapeOrientation);
-    QCOMPARE(spy.count(), 1);
+    QCOMPARE(spy.size(), 1);
 
     // Setting the same value should not emit.
     spy.clear();
@@ -297,7 +297,7 @@ void Ut_LipstickCompositor::testSetScreenOrientation()
     QSignalSpy spy(compositor, &LipstickCompositor::screenOrientationChanged);
     compositor->setScreenOrientation(Qt::LandscapeOrientation);
     QCOMPARE(compositor->screenOrientation(), Qt::LandscapeOrientation);
-    QCOMPARE(spy.count(), 1);
+    QCOMPARE(spy.size(), 1);
 
     // Setting the same value should not emit.
     spy.clear();
@@ -330,7 +330,7 @@ void Ut_LipstickCompositor::testWindowContentRotation()
 
     QSignalSpy spy(&window, &LipstickCompositorWindow::contentRotationChanged);
     window.setContentRotation(90);
-    QCOMPARE(spy.count(), 1);
+    QCOMPARE(spy.size(), 1);
     QCOMPARE(window.rotatedSize(QSize(720, 1440)), QSize(1440, 720));
 
     // The client draws its first buffer in the new shape: the window covers the portrait screen again.
@@ -363,7 +363,7 @@ void Ut_LipstickCompositor::testSetSynthesizeBackEvent()
     QSignalSpy spy(compositor, &LipstickCompositor::synthesizeBackEventChanged);
     compositor->setSynthesizeBackEvent(false);
     QCOMPARE(compositor->synthesizeBackEvent(), false);
-    QCOMPARE(spy.count(), 1);
+    QCOMPARE(spy.size(), 1);
 
     // Setting the same value should not emit.
     spy.clear();
@@ -462,6 +462,44 @@ void Ut_LipstickCompositor::testEventWithoutBackSynthesis()
                            QPointF(0, 0), Qt::RightButton,
                            Qt::RightButton, Qt::NoModifier);
     QVERIFY(!compositor->event(&mousePress));
+}
+
+void Ut_LipstickCompositor::testOpenUrlWithoutHandlerUsesPortal()
+{
+    // A URL from a Wayland client (qt_windowmanager.open_url) that no home screen handles goes to the portal.
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    QVERIFY2(bus.isConnected(), "the test needs a session bus (dbus-run-session)");
+    FakeOpenUriPortal portal;
+    QVERIFY(bus.registerService(QStringLiteral("org.freedesktop.portal.Desktop")));
+    QVERIFY(bus.registerObject(QStringLiteral("/org/freedesktop/portal/desktop"), &portal,
+                               QDBusConnection::ExportAllSlots));
+
+    QVERIFY(compositor->openUrl(nullptr, QUrl(QStringLiteral("https://example.org/page?a=1"))));
+    QTRY_COMPARE(portal.uris, QStringList(QStringLiteral("https://example.org/page?a=1")));
+
+    bus.unregisterObject(QStringLiteral("/org/freedesktop/portal/desktop"));
+    bus.unregisterService(QStringLiteral("org.freedesktop.portal.Desktop"));
+}
+
+void Ut_LipstickCompositor::testOpenUrlWithHandlerEmitsSignal()
+{
+    // A home screen that connects openUrlRequested (as Sailfish does) gets the URL instead of the portal.
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    QVERIFY2(bus.isConnected(), "the test needs a session bus (dbus-run-session)");
+    FakeOpenUriPortal portal;
+    QVERIFY(bus.registerService(QStringLiteral("org.freedesktop.portal.Desktop")));
+    QVERIFY(bus.registerObject(QStringLiteral("/org/freedesktop/portal/desktop"), &portal,
+                               QDBusConnection::ExportAllSlots));
+    QSignalSpy spy(compositor, &LipstickCompositor::openUrlRequested);
+
+    QVERIFY(compositor->openUrl(QUrl(QStringLiteral("mailto:someone@example.org"))));
+    QCOMPARE(spy.size(), 1);
+    QCOMPARE(spy.at(0).at(0).toUrl(), QUrl(QStringLiteral("mailto:someone@example.org")));
+    QTest::qWait(200);
+    QVERIFY(portal.uris.isEmpty());
+
+    bus.unregisterObject(QStringLiteral("/org/freedesktop/portal/desktop"));
+    bus.unregisterService(QStringLiteral("org.freedesktop.portal.Desktop"));
 }
 
 LIPSTICK_TEST_MAIN(Ut_LipstickCompositor)
