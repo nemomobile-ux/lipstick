@@ -275,7 +275,7 @@ install(TARGETS ${PACKAGE} LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(FILES ${PUBLICHEADERS} DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/lipstick-qt6)
 install(FILES lipstick.conf DESTINATION /etc/dbus-1/system.d)
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/${PACKAGE}.pc DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
-install(DIRECTORY notificationcategories
+install(DIRECTORY notificationcategories/
     DESTINATION ${CMAKE_INSTALL_DATADIR}/lipstick/notificationcategories
     FILES_MATCHING PATTERN "*.conf")
 install(FILES androidnotificationpriorities DESTINATION ${CMAKE_INSTALL_DATADIR}/lipstick)
