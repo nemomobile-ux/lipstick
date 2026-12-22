@@ -1,6 +1,7 @@
 #include "roundedclipshader.h"
 #include "roundedclipmaterial.h"
 
+#include <QSGTexture>
 #include <cstring>
 
 RoundedClipShader::RoundedClipShader()
@@ -47,11 +48,13 @@ bool RoundedClipShader::updateUniformData(RenderState &state, QSGMaterial *newMa
     return changed;
 }
 
-void RoundedClipShader::updateSampledImage(RenderState &, int binding, QSGTexture **texture,
+void RoundedClipShader::updateSampledImage(RenderState &state, int binding, QSGTexture **texture,
                                            QSGMaterial *newMaterial, QSGMaterial *)
 {
     if (binding != 1)
         return;
     auto *mat = static_cast<RoundedClipMaterial *>(newMaterial);
     *texture = mat ? mat->texture() : nullptr;
+    if (*texture)
+        (*texture)->commitTextureOperations(state.rhi(), state.resourceUpdateBatch());
 }

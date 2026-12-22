@@ -23,12 +23,12 @@ float roundedBoxSDF(vec2 p, vec2 b, float r)
 
 void main()
 {
-    vec4 c = texture(source, vTexCoord) * qt_Opacity;
-    // Compute position from texture coordinates to keep the rounded-rect mask
-    // aligned with the textured quad (avoids vertex-space coordinate issues).
-    vec2 halfSize = itemSize * 0.5;
-    vec2 p = vTexCoord * itemSize - halfSize;
-    float d = roundedBoxSDF(p, halfSize, radius);
-    float alpha = 1.0 - smoothstep(-0.75, 0.75, d);
-    fragColor = c * alpha;
+    vec4 c = texture(source, vTexCoord);
+    vec2 px = fwidth(vTexCoord);
+    vec2 p = (vTexCoord - 0.5) / max(px, vec2(0.00001));
+    vec2 b = 0.5 / max(px, vec2(0.00001));
+    float rpx = radius > 0.0 ? radius : 40.0;
+    float d = roundedBoxSDF(p, b, rpx);
+    float mask = (1.0 - smoothstep(-0.75, 0.75, d)) * qt_Opacity;
+    fragColor = vec4(c.rgb * mask, mask);
 }

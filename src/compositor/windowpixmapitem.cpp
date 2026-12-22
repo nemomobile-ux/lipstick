@@ -263,8 +263,6 @@ QSGNode *WindowPixmapItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData
     const QRectF rect(0, 0, width(), height());
     const QRectF sourceRect(m_xOffset, m_yOffset, m_xScale, m_yScale);
 
-    // Rounded corners: use a shader material that applies a rounded-rect alpha
-    // mask so corners are rendered transparent (instead of stencil clipping).
     if (m_radius > 0) {
         QSGGeometryNode *node = dynamic_cast<QSGGeometryNode *>(oldNode);
         RoundedClipMaterial *mat = nullptr;
@@ -282,10 +280,21 @@ QSGNode *WindowPixmapItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData
         }
 
         QSGGeometry::updateTexturedRectGeometry(node->geometry(), rect, sourceRect);
-        mat->setTexture(liveTexture);
+        if (!m_textureProviders.contains(liveProvider)) {
+            m_textureProviders.insert(liveProvider);
+            connect(liveProvider, &QSGTextureProvider::textureChanged, this, &QQuickItem::update,
+                    Qt::QueuedConnection);
+        }
+        mat->setTextureProvider(liveProvider);
         mat->setRadius(float(m_radius));
         mat->setItemSize(rect.size());
         node->markDirty(QSGNode::DirtyGeometry | QSGNode::DirtyMaterial);
+
+        while (QSGNode *child = node->firstChild()) {
+            node->removeChildNode(child);
+            delete child;
+        }
+        appendSubsurfaceNodes(node, m_item.data(), QPointF(0, 0));
         return node;
     }
 
@@ -316,24 +325,6 @@ QSGNode *WindowPixmapItem::updatePaintNode(QSGNode *oldNode, UpdatePaintNodeData
         appendSubsurfaceNodes(n, m_item.data(), QPointF(0, 0));
         return n;
     }
-
-    // Fallback to shader-based node for advanced effects.
-    SurfaceNode *node = dynamic_cast<SurfaceNode *>(oldNode);
-    if (!node) {
-        delete oldNode;
-        node = new SurfaceNode();
-    }
-
-    node->setTextureProvider(liveProvider, false);
-    node->setRect(QRectF(0, 0, width(), height()));
-    node->setBlending(!m_opaque);
-    node->setRadius(m_radius);
-    node->setXOffset(m_xOffset);
-    node->setYOffset(m_yOffset);
-    node->setXScale(m_xScale);
-    node->setYScale(m_yScale);
-    node->updateGeometry();
-    return node;
 }
 
 // Adds a node for each subsurface of item, recursively. offset is the position of item in the window item.
