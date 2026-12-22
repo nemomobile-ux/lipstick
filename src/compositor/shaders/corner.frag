@@ -16,10 +16,7 @@ layout(std140, binding = 0) uniform buf
 
 void main()
 {
-    fragColor =
-        texture(qt_Texture, vTexCoord)
-        * smoothstep(radius.x,
-                     radius.y,
-                     dot(vCorner, vCorner))
-        * qt_Opacity;
+    float d = dot(vCorner, vCorner);
+    float alpha = 1.0 - smoothstep(radius.y, radius.x, d);
+    fragColor = texture(qt_Texture, vTexCoord) * alpha * qt_Opacity;
 }

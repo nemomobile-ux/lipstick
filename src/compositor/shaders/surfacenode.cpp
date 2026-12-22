@@ -178,8 +178,9 @@ void SurfaceNode::setRadius(qreal radius)
 
 void SurfaceNode::setTexture(QSGTexture *texture)
 {
-    qDebug() << "SurfaceNode: setTexture" << texture;
     m_opaqueMaterial.setTexture(texture);
+    m_material.setTexture(texture);
+    m_cornerMaterial.setTexture(texture);
 
     QRectF tr;
     if (texture) tr = texture->convertToNormalizedSourceRect(QRect(QPoint(0,0), texture->textureSize()));
