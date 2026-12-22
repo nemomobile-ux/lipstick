@@ -116,6 +116,11 @@ public:
 
     static LipstickCompositor *instance();
 
+    // The default output scale for a screen without the dconf key /lipstick/screen/primary/scale
+    static int defaultOutputScale(qreal physicalDotsPerInch);
+    // A size in screen pixels (window items, the output) in the logical pixels of the clients
+    QSize clientSize(const QSize &screenSize) const;
+
     bool openUrl(QWaylandClient *client, const QUrl &url);
     void retainedSelectionReceived(QMimeData *mimeData) Q_DECL_OVERRIDE;
 
@@ -291,6 +296,7 @@ private slots:
 
     void onWindowActivated();
     void onToplevelMaximized();
+    void updateOutputScale();
 
 #ifdef UNIT_TEST
     friend class Ut_NotificationFeedbackPlayer;
@@ -342,6 +348,7 @@ private:
     QOrientationSensor* m_orientationSensor;
     QPointer<QMimeData> m_retainedSelection;
     MDConfItem *m_orientationLock;
+    MDConfItem *m_outputScale;
     bool m_updatesEnabled;
     bool m_completed;
     bool m_synthesizeBackEvent;

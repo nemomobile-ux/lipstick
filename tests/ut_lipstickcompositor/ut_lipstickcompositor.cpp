@@ -17,6 +17,11 @@
 #include <QClipboard>
 #include <QQuickItem>
 #include <QGuiApplication>
+#include <QThread>
+#include <QWaylandOutput>
+#include <QWaylandViewporter>
+#include <wayland-client.h>
+#include <cstring>
 
 #include "homeapplication.h"
 #include "lipstickcompositor.h"
@@ -26,6 +31,7 @@
 #include "displaystate_stub.h"
 #include "mdconfitem_stub.h"
 #include "lipsticktest.h"
+#include "lipstickfractionalscale.h"
 
 LipstickCompositorWindow *gTestWindow = nullptr;
 LipstickCompositorWindow *gGhostWindow = nullptr;
@@ -500,6 +506,147 @@ void Ut_LipstickCompositor::testOpenUrlWithHandlerEmitsSignal()
 
     bus.unregisterObject(QStringLiteral("/org/freedesktop/portal/desktop"));
     bus.unregisterService(QStringLiteral("org.freedesktop.portal.Desktop"));
+}
+
+void Ut_LipstickCompositor::testDefaultOutputScale()
+{
+    QCOMPARE(LipstickCompositor::defaultOutputScale(268), 2); // PinePhone
+    QCOMPARE(LipstickCompositor::defaultOutputScale(192), 2);
+    QCOMPARE(LipstickCompositor::defaultOutputScale(141), 1); // 13" full HD laptop
+    QCOMPARE(LipstickCompositor::defaultOutputScale(0), 1); // unknown size
+}
+
+void Ut_LipstickCompositor::testOutputScaleFromDconf()
+{
+    QWaylandOutputMode mode(QSize(720, 1440), 60000);
+    compositor->m_output->addMode(mode, true);
+    compositor->m_output->setCurrentMode(mode);
+    // Without the key (the stub returns a string): the default for the screen of the test, 1
+    QCOMPARE(compositor->m_output->scaleFactor(), 1);
+    QCOMPARE(compositor->clientSize(QSize(720, 1440)), QSize(720, 1440));
+
+    gMDConfItemStub->stubSetReturnValue("value", QVariant(2));
+    compositor->updateOutputScale();
+    QCOMPARE(compositor->m_output->scaleFactor(), 2);
+    QCOMPARE(compositor->clientSize(QSize(720, 1440)), QSize(360, 720));
+
+    gMDConfItemStub->stubSetReturnValue("value", QVariant(0));
+    compositor->updateOutputScale();
+    QCOMPARE(compositor->m_output->scaleFactor(), 1);
+    gMDConfItemStub->stubSetReturnValue("value", QVariant("dynamic"));
+}
+
+namespace {
+
+// What a Wayland client sees of the compositor: the globals and the scale of the output
+struct ClientView {
+    bool viewporter = false;
+    bool fractionalScaleManager = false;
+    int outputScale = 0;
+    wl_output *output = nullptr;
+};
+
+void outputGeometry(void *, wl_output *, int32_t, int32_t, int32_t, int32_t, int32_t, const char *, const char *,
+                    int32_t)
+{
+}
+
+void outputMode(void *, wl_output *, uint32_t, int32_t, int32_t, int32_t)
+{
+}
+
+void outputDone(void *, wl_output *)
+{
+}
+
+void outputScale(void *data, wl_output *, int32_t factor)
+{
+    static_cast<ClientView *>(data)->outputScale = factor;
+}
+
+const wl_output_listener outputListener = { outputGeometry, outputMode, outputDone, outputScale, nullptr, nullptr };
+
+void registryGlobal(void *data, wl_registry *registry, uint32_t name, const char *interface, uint32_t version)
+{
+    Q_UNUSED(version)
+    ClientView *view = static_cast<ClientView *>(data);
+    if (strcmp(interface, "wp_viewporter") == 0) {
+        view->viewporter = true;
+    } else if (strcmp(interface, "wp_fractional_scale_manager_v1") == 0) {
+        view->fractionalScaleManager = true;
+    } else if (strcmp(interface, "wl_output") == 0 && !view->output) {
+        view->output = static_cast<wl_output *>(wl_registry_bind(registry, name, &wl_output_interface, 2));
+        wl_output_add_listener(view->output, &outputListener, view);
+    }
+}
+
+void registryGlobalRemove(void *, wl_registry *, uint32_t)
+{
+}
+
+const wl_registry_listener registryListener = { registryGlobal, registryGlobalRemove };
+
+} // namespace
+
+void Ut_LipstickCompositor::testClientSeesOutputScaleAndGlobals()
+{
+    QTemporaryDir runtimeDir;
+    if (qEnvironmentVariableIsEmpty("XDG_RUNTIME_DIR")) {
+        qputenv("XDG_RUNTIME_DIR", runtimeDir.path().toLocal8Bit());
+    }
+    const QByteArray socketName = "lipstick-ut-" + QByteArray::number(QCoreApplication::applicationPid());
+    compositor->setSocketName(socketName);
+    compositor->create();
+    QVERIFY(compositor->isCreated());
+
+    gMDConfItemStub->stubSetReturnValue("value", QVariant(2));
+    compositor->updateOutputScale();
+    gMDConfItemStub->stubSetReturnValue("value", QVariant("dynamic"));
+    // The extensions add themselves from the event loop. QWaylandQuickCompositor makes the viewporter.
+    QWaylandViewporter *viewporter = nullptr;
+    FractionalScaleManager *fractionalScaleManager = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        [&]() {
+            for (QWaylandCompositorExtension *extension : compositor->extensions()) {
+                if (!viewporter) {
+                    viewporter = qobject_cast<QWaylandViewporter *>(extension);
+                }
+                if (!fractionalScaleManager) {
+                    fractionalScaleManager = qobject_cast<FractionalScaleManager *>(extension);
+                }
+            }
+            return viewporter && fractionalScaleManager;
+        }(),
+        2000);
+    QCOMPARE(fractionalScaleManager->preferredScale(), 240);
+
+    // The client blocks in roundtrips: it runs in a thread while this one serves it.
+    ClientView view;
+    bool connected = false;
+    QThread *client = QThread::create([&view, &connected, socketName]() {
+        wl_display *display = wl_display_connect(socketName.constData());
+        if (!display) {
+            return;
+        }
+        connected = true;
+        wl_registry *registry = wl_display_get_registry(display);
+        wl_registry_add_listener(registry, &registryListener, &view);
+        wl_display_roundtrip(display); // globals
+        wl_display_roundtrip(display); // output events
+        if (view.output) {
+            wl_output_destroy(view.output);
+        }
+        wl_registry_destroy(registry);
+        wl_display_disconnect(display);
+    });
+    client->start();
+    QTRY_VERIFY(client->isFinished());
+    delete client;
+
+    QVERIFY(connected);
+    QVERIFY2(view.viewporter, "the client sees no wp_viewporter");
+    QVERIFY2(view.fractionalScaleManager, "the client sees no wp_fractional_scale_manager_v1");
+    QCOMPARE(view.outputScale, 2);
 }
 
 LIPSTICK_TEST_MAIN(Ut_LipstickCompositor)

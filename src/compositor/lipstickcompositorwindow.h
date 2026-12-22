@@ -158,6 +158,8 @@ private:
     void refreshMouseRegion();
     void refreshGrabbedKeys();
     void handleTouchEvent(QTouchEvent *e);
+    // An item position in screen pixels in the logical pixels of the surface (output scale)
+    QPointF surfacePosition(const QPointF &itemPosition) const;
 
     void setTitle(QString title);
     void updatePolicyApplicationId();
