@@ -205,6 +205,8 @@ protected:
     void timerEvent(QTimerEvent *e) Q_DECL_OVERRIDE;
     bool event(QEvent *e) Q_DECL_OVERRIDE;
     void sendKeyEvent(QEvent::Type type, Qt::Key key, quint32 nativeScanCode);
+    QWaylandKeyboard *createKeyboardDevice(QWaylandSeat *seat) override;
+    QWaylandTouch *createTouchDevice(QWaylandSeat *seat) override;
 
 signals:
     void windowAdded(QObject *window);

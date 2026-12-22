@@ -54,7 +54,7 @@ find_package(Qt6 ${QT_MIN_VERSION} REQUIRED
     WaylandCompositor
     LinguistTools)
 if(Qt6_VERSION VERSION_GREATER_EQUAL 6.10)
-  find_package(Qt6 COMPONENTS GuiPrivate QuickPrivate REQUIRED)
+  find_package(Qt6 COMPONENTS GuiPrivate QuickPrivate WaylandCompositorPrivate REQUIRED)
 endif()
 find_package(KF6BluezQt REQUIRED)
 
