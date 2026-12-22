@@ -96,6 +96,7 @@ set(SOURCES
     compositor/lipstickkeymap.cpp
     compositor/lipstickrecorder.cpp
     compositor/lipstickfractionalscale.cpp
+    compositor/lipstickxdgactivation.cpp
     compositor/windowmodel.cpp
     compositor/windowpixmapitem.cpp
     compositor/windowproperty.cpp
@@ -204,6 +205,7 @@ qt6_generate_wayland_protocol_server_sources(${PACKAGE}
     FILES
         ${CMAKE_CURRENT_SOURCE_DIR}/../protocol/lipstick-recorder.xml
         ${WaylandProtocols_PREFIX}/share/wayland-protocols/staging/fractional-scale/fractional-scale-v1.xml
+        ${WaylandProtocols_PREFIX}/share/wayland-protocols/staging/xdg-activation/xdg-activation-v1.xml
 )
 
 include_directories(utilities

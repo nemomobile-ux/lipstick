@@ -32,6 +32,7 @@
 #include "mdconfitem_stub.h"
 #include "lipsticktest.h"
 #include "lipstickfractionalscale.h"
+#include "lipstickxdgactivation.h"
 
 LipstickCompositorWindow *gTestWindow = nullptr;
 LipstickCompositorWindow *gGhostWindow = nullptr;
@@ -482,6 +483,16 @@ void Ut_LipstickCompositor::testOpenUrlWithoutHandlerUsesPortal()
 
     QVERIFY(compositor->openUrl(nullptr, QUrl(QStringLiteral("https://example.org/page?a=1"))));
     QTRY_COMPARE(portal.uris, QStringList(QStringLiteral("https://example.org/page?a=1")));
+    // The app that opens the link gets an activation token, but a client without the keyboard focus cannot bring it
+    // to the front with it
+    QCOMPARE(portal.activationTokens.size(), 1);
+    QVERIFY(!portal.activationTokens.at(0).isEmpty());
+    QVERIFY(!compositor->m_xdgActivation->useToken(portal.activationTokens.at(0)));
+
+    // A link in lipstick itself: the user tapped it, the app may come to the front
+    QVERIFY(compositor->openUrl(QUrl(QStringLiteral("https://example.org/home"))));
+    QTRY_COMPARE(portal.uris.size(), 2);
+    QVERIFY(compositor->m_xdgActivation->useToken(portal.activationTokens.at(1)));
 
     bus.unregisterObject(QStringLiteral("/org/freedesktop/portal/desktop"));
     bus.unregisterService(QStringLiteral("org.freedesktop.portal.Desktop"));
@@ -542,6 +553,7 @@ namespace {
 struct ClientView {
     bool viewporter = false;
     bool fractionalScaleManager = false;
+    bool xdgActivation = false;
     int outputScale = 0;
     wl_output *output = nullptr;
 };
@@ -574,6 +586,8 @@ void registryGlobal(void *data, wl_registry *registry, uint32_t name, const char
         view->viewporter = true;
     } else if (strcmp(interface, "wp_fractional_scale_manager_v1") == 0) {
         view->fractionalScaleManager = true;
+    } else if (strcmp(interface, "xdg_activation_v1") == 0) {
+        view->xdgActivation = true;
     } else if (strcmp(interface, "wl_output") == 0 && !view->output) {
         view->output = static_cast<wl_output *>(wl_registry_bind(registry, name, &wl_output_interface, 2));
         wl_output_add_listener(view->output, &outputListener, view);
@@ -646,7 +660,30 @@ void Ut_LipstickCompositor::testClientSeesOutputScaleAndGlobals()
     QVERIFY(connected);
     QVERIFY2(view.viewporter, "the client sees no wp_viewporter");
     QVERIFY2(view.fractionalScaleManager, "the client sees no wp_fractional_scale_manager_v1");
+    QVERIFY2(view.xdgActivation, "the client sees no xdg_activation_v1");
     QCOMPARE(view.outputScale, 2);
+}
+
+void Ut_LipstickCompositor::testXdgActivationTokens()
+{
+    XdgActivationManager activation(compositor);
+
+    // A token of a client that had the keyboard focus works once
+    const QString token = activation.newToken(true);
+    QVERIFY(!token.isEmpty());
+    QVERIFY(activation.useToken(token));
+    QVERIFY(!activation.useToken(token));
+
+    // A client without the focus gets a token, but it activates nothing
+    QVERIFY(!activation.useToken(activation.newToken(false)));
+    QVERIFY(!activation.useToken(QString()));
+    QVERIFY(!activation.useToken("made-up-token"));
+
+    // Each token is different
+    QVERIFY(activation.newToken(true) != activation.newToken(true));
+
+    // Nobody has the keyboard focus here
+    QVERIFY(!activation.clientHasKeyboardFocus(nullptr));
 }
 
 LIPSTICK_TEST_MAIN(Ut_LipstickCompositor)

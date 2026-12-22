@@ -47,6 +47,7 @@ class LipstickCompositorWindow;
 class LipstickCompositorProcWindow;
 class QOrientationSensor;
 class LipstickRecorderManager;
+class XdgActivationManager;
 class QMceNameOwner;
 #include "lipstickkeymap.h"
 
@@ -297,6 +298,7 @@ private slots:
     void onPopupCreated(QWaylandXdgPopup *popup, QWaylandXdgSurface *shellSurface);
 
     void onWindowActivated();
+    void onActivationRequested(QWaylandSurface *surface);
     void onToplevelMaximized();
     void updateOutputScale();
 
@@ -324,6 +326,8 @@ private:
     void readContent();
     void surfaceCommitted();
     void onSurfaceCreated(QWaylandSurface *surface);
+    // canActivate: the app that opens the URL may come to the front (xdg-activation token for the portal)
+    bool openUrl(const QUrl &url, bool canActivate);
 
     void scheduleAmbientUpdate();
     void activateLogindSession();
@@ -356,6 +360,7 @@ private:
     bool m_synthesizeBackEvent;
     int m_onUpdatesDisabledUnfocusedWindowId;
     LipstickRecorderManager *m_recorder;
+    XdgActivationManager *m_xdgActivation;
     bool m_fakeRepaintTriggered;
     QQuickWindow *m_window;
     QWaylandOutput *m_output;

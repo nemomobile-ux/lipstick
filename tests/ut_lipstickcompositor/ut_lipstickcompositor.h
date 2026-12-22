@@ -35,13 +35,14 @@ class FakeOpenUriPortal : public QObject
 
 public:
     QStringList uris;
+    QStringList activationTokens;
 
 public slots:
     QDBusObjectPath OpenURI(const QString &parentWindow, const QString &uri, const QVariantMap &options)
     {
         Q_UNUSED(parentWindow);
-        Q_UNUSED(options);
         uris.append(uri);
+        activationTokens.append(options.value(QStringLiteral("activation_token")).toString());
         return QDBusObjectPath(QStringLiteral("/org/freedesktop/portal/desktop/request/1_1/t"));
     }
 };
@@ -82,6 +83,7 @@ private slots:
     void testOutputScaleFromDconf();
     // Creates the Wayland display: keep it the last test
     void testClientSeesOutputScaleAndGlobals();
+    void testXdgActivationTokens();
 
 private:
     LipstickCompositor *compositor;
