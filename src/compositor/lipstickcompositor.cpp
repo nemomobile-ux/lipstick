@@ -38,6 +38,7 @@
 #include "lipstickrecorder.h"
 #include "lipstickviewporter.h"
 #include "lipstickfractionalscale.h"
+#include "lipstickinputdevices.h"
 #include <qpa/qwindowsysteminterface.h>
 #include "logging.h"
 #include <private/qguiapplication_p.h>
@@ -408,6 +409,16 @@ void LipstickCompositor::checkUrlSupported(const QString &url, const QDBusMessag
         respondSupportCheck(requestId, false);
     });
     emit checkUrlSupportedRequested(requestId, QUrl(url));
+}
+
+QWaylandKeyboard *LipstickCompositor::createKeyboardDevice(QWaylandSeat *seat)
+{
+    return new LipstickKeyboard(seat);
+}
+
+QWaylandTouch *LipstickCompositor::createTouchDevice(QWaylandSeat *seat)
+{
+    return new LipstickTouch(seat);
 }
 
 void LipstickCompositor::retainedSelectionReceived(QMimeData *mimeData)
