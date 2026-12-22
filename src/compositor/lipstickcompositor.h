@@ -319,6 +319,7 @@ private:
 
     void scheduleAmbientUpdate();
     void activateLogindSession();
+    void takeLogindSessionControl();
 
     static LipstickCompositor *m_instance;
 

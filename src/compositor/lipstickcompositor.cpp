@@ -663,9 +663,46 @@ void LipstickCompositor::activateLogindSession()
     qCDebug(lcLipstickCoreLog) << "Session" << m_logindSession << "is activating";
 }
 
+void LipstickCompositor::takeLogindSessionControl()
+{
+    // Like other compositors, become the controller of the logind session. logind then mutes the keyboard of the
+    // session's VT (K_OFF), so that keys typed into lipstick do not also reach the VT. Qt does this only when the
+    // VT is on standard input, which is not the case for a systemd user service.
+    unsigned int vt = 0;
+    if (m_logindSession.isEmpty() || sd_session_get_vt(m_logindSession.toUtf8(), &vt) < 0) {
+        return;
+    }
+
+    QDBusMessage getSession = QDBusMessage::createMethodCall(
+        QStringLiteral("org.freedesktop.login1"),
+        QStringLiteral("/org/freedesktop/login1"),
+        QStringLiteral("org.freedesktop.login1.Manager"),
+        QStringLiteral("GetSession"));
+    getSession.setArguments({ m_logindSession });
+    QDBusReply<QDBusObjectPath> sessionPath = QDBusConnection::systemBus().call(getSession);
+    if (!sessionPath.isValid()) {
+        qCWarning(lcLipstickCoreLog) << "Could not find session" << m_logindSession << sessionPath.error();
+        return;
+    }
+
+    QDBusMessage takeControl = QDBusMessage::createMethodCall(
+        QStringLiteral("org.freedesktop.login1"),
+        sessionPath.value().path(),
+        QStringLiteral("org.freedesktop.login1.Session"),
+        QStringLiteral("TakeControl"));
+    takeControl.setArguments({ false });
+    QDBusReply<void> reply = QDBusConnection::systemBus().call(takeControl);
+    if (!reply.isValid()) {
+        qCWarning(lcLipstickCoreLog) << "Could not take control of session" << m_logindSession << reply.error();
+        return;
+    }
+    qCInfo(lcLipstickCoreLog) << "Took control of session" << m_logindSession << "on VT" << vt;
+}
+
 void LipstickCompositor::initialize()
 {
     activateLogindSession();
+    takeLogindSessionControl();
 
     if (HomeApplication::instance()) {
         TouchScreen *touchScreen = HomeApplication::instance()->touchScreen();
