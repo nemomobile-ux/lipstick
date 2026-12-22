@@ -8,6 +8,8 @@ set(SRC
     ../stubs/mdconfitem_stub.h
     ${CMAKE_SOURCE_DIR}/src/touchscreen/touchscreen.cpp)
 
+pkg_check_modules(WAYLAND_CLIENT wayland-client REQUIRED IMPORTED_TARGET)
+
 add_executable(ut_${TESTNAME} ${SRC})
 add_dependencies(ut_${TESTNAME} lipstick-qt6)
 target_link_libraries(ut_${TESTNAME}
@@ -28,6 +30,7 @@ target_link_libraries(ut_${TESTNAME}
     PkgConfig::SYSTEMSETTINGS
     PkgConfig::TIMED_QT
     PkgConfig::LIBSYSTEMD
+    PkgConfig::WAYLAND_CLIENT
     lipstick-qt6
 )
 

@@ -36,13 +36,13 @@
 #include "fileserviceadaptor.h"
 #include "lipsticksettings.h"
 #include "lipstickrecorder.h"
-#include "lipstickviewporter.h"
 #include "lipstickfractionalscale.h"
 #include <qpa/qwindowsysteminterface.h>
 #include "logging.h"
 #include <private/qguiapplication_p.h>
 #include <QtGui/qpa/qplatformintegration.h>
 #include <QWaylandQuickShellSurfaceItem>
+#include <QScreen>
 #include <wayland-server-core.h>
 
 #include <mce/dbus-names.h>
@@ -181,8 +181,13 @@ LipstickCompositor::LipstickCompositor()
     QTimer::singleShot(0, this, SLOT(initialize()));
 
     m_recorder = new LipstickRecorderManager(this);
-    new ViewporterGlobal(this);
-    new FractionalScaleGlobal(this);
+    new FractionalScaleManager(this, m_output);
+
+    // Like the scale of a monitor in phoc, mutter or KWin. Clients draw with it; lipstick's own window and its QML
+    // stay in screen pixels.
+    m_outputScale = new MDConfItem("/lipstick/screen/primary/scale", this);
+    connect(m_outputScale, &MDConfItem::valueChanged, this, &LipstickCompositor::updateOutputScale);
+    updateOutputScale();
 
     QObject::connect(m_mceNameOwner, &QMceNameOwner::validChanged,
                      this, &LipstickCompositor::processQueuedSetUpdatesEnabledCalls);
@@ -269,7 +274,7 @@ void LipstickCompositor::onToplevelCreated(QWaylandXdgToplevel * topLevel, QWayl
 
         // Like phoc, start the window maximized at the screen size, before its first buffer: GTK and libadwaita
         // apps then drop their shadows, rounded corners and resize borders.
-        topLevel->sendMaximized(m_output->geometry().size());
+        topLevel->sendMaximized(clientSize(m_output->geometry().size()));
     }
 }
 
@@ -289,8 +294,10 @@ void LipstickCompositor::onPopupCreated(QWaylandXdgPopup *popup, QWaylandXdgSurf
     LipstickCompositorWindow *parentWindow = parentXdgSurface ? surfaceWindow(parentXdgSurface->surface()) : nullptr;
     if (parentWindow) {
         window->setParentItem(parentWindow);
-        window->setPosition(parentXdgSurface->windowGeometry().topLeft() + popup->unconstrainedPosition()
-                            - shellSurface->windowGeometry().topLeft());
+        // The positions are in the logical pixels of the client, the item in screen pixels.
+        const QPoint position = parentXdgSurface->windowGeometry().topLeft() + popup->unconstrainedPosition()
+                - shellSurface->windowGeometry().topLeft();
+        window->setPosition(position * m_output->scaleFactor());
     }
 
     connect(popup, &QWaylandXdgPopup::destroyed, window, &QObject::deleteLater);
@@ -323,7 +330,41 @@ void LipstickCompositor::onToplevelMaximized()
     window->setPosition(geom.topLeft());
     window->setSize(window->rotatedSize(geom.size()));
 
-    toplevel->sendMaximized(window->rotatedSize(geom.size()));
+    toplevel->sendMaximized(clientSize(window->rotatedSize(geom.size())));
+}
+
+int LipstickCompositor::defaultOutputScale(qreal physicalDotsPerInch)
+{
+    // As mutter: 2 from 192 dpi up (PinePhone 268 dpi), 1 below (laptops, the VM)
+    return physicalDotsPerInch >= 192 ? 2 : 1;
+}
+
+QSize LipstickCompositor::clientSize(const QSize &screenSize) const
+{
+    return screenSize / m_output->scaleFactor();
+}
+
+void LipstickCompositor::updateOutputScale()
+{
+    int scale = m_outputScale->value().toInt();
+    if (scale < 1) {
+        QScreen *screen = QGuiApplication::primaryScreen();
+        scale = defaultOutputScale(screen ? screen->physicalDotsPerInch() : 0);
+    }
+    if (m_output->scaleFactor() == scale) {
+        return;
+    }
+    qCDebug(lcLipstickCoreLog) << "Output scale" << scale;
+    m_output->setScaleFactor(scale);
+
+    // The windows get the new logical size (maximized and fullscreen windows keep their state)
+    for (LipstickCompositorWindow *window : std::as_const(m_windows)) {
+        QWaylandXdgToplevel *topLevel = window->m_topLevel;
+        if (topLevel && (topLevel->maximized() || topLevel->fullscreen())) {
+            topLevel->sendConfigure(clientSize(window->rotatedSize(m_output->geometry().size())),
+                                    topLevel->states());
+        }
+    }
 }
 
 void LipstickCompositor::onSurfaceCreated(QWaylandSurface *surface)

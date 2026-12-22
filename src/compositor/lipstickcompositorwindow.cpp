@@ -190,6 +190,13 @@ void LipstickCompositorWindow::imageAddref(QQuickItem *item)
     m_refs << item;
 }
 
+// Sizes from QML are in screen pixels, the client gets them in its logical pixels (output scale)
+static QSize clientSize(const QSize &screenSize)
+{
+    LipstickCompositor *compositor = LipstickCompositor::instance();
+    return compositor ? compositor->clientSize(screenSize) : screenSize;
+}
+
 // True if a part of the item is inside its window, not clipped away by a parent and not fully transparent.
 static bool isOnScreen(const QQuickItem *item)
 {
@@ -409,7 +416,7 @@ QSGNode *LipstickCompositorWindow::updatePaintNode(QSGNode *oldNode, UpdatePaint
 void LipstickCompositorWindow::mousePressEvent(QMouseEvent *event)
 {
     QWaylandSurface *m_surface = surface();
-    if (m_surface && m_surface->inputRegionContains(event->pos())
+    if (m_surface && m_surface->inputRegionContains(surfacePosition(event->position()))
         && event->source() != Qt::MouseEventSynthesizedByQt) {
         if(!m_surface || !m_surface->compositor()) {
             return;
@@ -424,7 +431,7 @@ void LipstickCompositorWindow::mousePressEvent(QMouseEvent *event)
             }
         }
         // The client gets no motion while no button is held: send the press position first.
-        inputDevice->sendMouseMoveEvent(v, event->position(), event->globalPosition());
+        inputDevice->sendMouseMoveEvent(v, surfacePosition(event->position()), event->globalPosition());
         inputDevice->sendMousePressEvent(event->button());
     } else {
         event->ignore();
@@ -441,7 +448,7 @@ void LipstickCompositorWindow::mouseMoveEvent(QMouseEvent *event)
         }
 
         QWaylandSeat *inputDevice = m_surface->compositor()->seatFor(event);
-        inputDevice->sendMouseMoveEvent(v, event->position(), event->globalPosition());
+        inputDevice->sendMouseMoveEvent(v, surfacePosition(event->position()), event->globalPosition());
     } else {
         event->ignore();
     }
@@ -468,7 +475,8 @@ void LipstickCompositorWindow::wheelEvent(QWheelEvent *event)
 
     if (m_surface
         && (!m_mouseRegionValid || m_mouseRegion.contains(event->position().toPoint()))
-        && m_surface->inputRegionContains(event->position()) && event->source() != Qt::MouseEventSynthesizedByQt) {
+        && m_surface->inputRegionContains(surfacePosition(event->position()))
+        && event->source() != Qt::MouseEventSynthesizedByQt) {
         if(!m_surface || !m_surface->compositor()) {
             return;
         }
@@ -520,7 +528,7 @@ void LipstickCompositorWindow::handleTouchEvent(QTouchEvent *event)
     if (event->touchPointStates() & Qt::TouchPointPressed) {
         foreach (const QTouchEvent::TouchPoint &p, points) {
             if ((m_mouseRegionValid && !m_mouseRegion.contains(p.position().toPoint()))
-                || !m_surface->inputRegionContains(p.position().toPoint())) {
+                || !m_surface->inputRegionContains(surfacePosition(p.position()))) {
                 event->ignore();
                 return;
             }
@@ -550,7 +558,26 @@ void LipstickCompositorWindow::handleTouchEvent(QTouchEvent *event)
             takeFocus();
         }
     }
-    inputDevice->sendFullTouchEvent(surface(), event);
+    // QWaylandTouch sends the positions as they are: map them to the surface (output scale; the item handles the
+    // rotation). The event keeps the ids and states.
+    QList<QEventPoint> surfacePoints;
+    for (const QEventPoint &p : std::as_const(points)) {
+        surfacePoints.append(QMutableEventPoint::withTimeStamp(p.timestamp(), p.id(), p.state(),
+                                                               surfacePosition(p.position()), p.scenePosition(),
+                                                               p.globalPosition()));
+    }
+    QTouchEvent surfaceEvent(event->type(), event->pointingDevice(), event->modifiers(), surfacePoints);
+    inputDevice->sendFullTouchEvent(surface(), &surfaceEvent);
+}
+
+QPointF LipstickCompositorWindow::surfacePosition(const QPointF &itemPosition) const
+{
+    // As QWaylandQuickItem shows the surface: its logical size times the output scale, in the pixels of the window
+    qreal scale = view()->output() ? view()->output()->scaleFactor() : 1;
+    if (window()) {
+        scale /= window()->devicePixelRatio();
+    }
+    return itemPosition / scale;
 }
 
 void LipstickCompositorWindow::handleTouchCancel()
@@ -676,7 +703,7 @@ void LipstickCompositorWindow::setMinimized(const QSize &size)
     }
 
     if(m_topLevel->maximized()) {
-        m_topLevel->sendUnmaximized(size);
+        m_topLevel->sendUnmaximized(clientSize(size));
     }
 }
 
@@ -687,7 +714,7 @@ void LipstickCompositorWindow::setMaximized(const QSize &size)
     }
 
     if(!m_topLevel->maximized()) {
-        m_topLevel->sendMaximized(rotatedSize(size));
+        m_topLevel->sendMaximized(clientSize(rotatedSize(size)));
     }
 }
 
@@ -698,7 +725,7 @@ void LipstickCompositorWindow::setFullscreen(const QSize &size)
     }
 
     if(!m_topLevel->fullscreen()) {
-        m_topLevel->sendFullscreen(rotatedSize(size));
+        m_topLevel->sendFullscreen(clientSize(rotatedSize(size)));
     }
 }
 
@@ -736,13 +763,13 @@ void LipstickCompositorWindow::resize(const QSize &size)
         // size, so the client draws its shadows and borders again.
         QWaylandOutput *output = compositor() ? compositor()->defaultOutput() : nullptr;
         if (output && size == output->geometry().size()) {
-            m_topLevel->sendMaximized(rotatedSize(size));
+            m_topLevel->sendMaximized(clientSize(rotatedSize(size)));
         } else {
             QList<QWaylandXdgToplevel::State> states = m_topLevel->states();
             states.removeAll(QWaylandXdgToplevel::MaximizedState);
             states.removeAll(QWaylandXdgToplevel::FullscreenState);
             states.removeAll(QWaylandXdgToplevel::ResizingState);
-            m_topLevel->sendConfigure(rotatedSize(size), states);
+            m_topLevel->sendConfigure(clientSize(rotatedSize(size)), states);
         }
         emit resized();
     }
@@ -803,7 +830,7 @@ void LipstickCompositorWindow::setContentRotation(int angle)
         if (output && (m_topLevel->maximized() || m_topLevel->fullscreen())) {
             newSize = rotatedSize(output->geometry().size());
         }
-        m_topLevel->sendConfigure(newSize, m_topLevel->states());
+        m_topLevel->sendConfigure(clientSize(newSize), m_topLevel->states());
     }
     emit contentRotationChanged();
 }

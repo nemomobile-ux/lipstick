@@ -15,48 +15,60 @@
 #ifndef LIPSTICKFRACTIONALSCALE_H
 #define LIPSTICKFRACTIONALSCALE_H
 
-#include <QObject>
+#include <QList>
+#include <QPointer>
+#include <QtWaylandCompositor/QWaylandCompositorExtensionTemplate>
 #include <QtWaylandCompositor/QWaylandSurface>
 
 #include "qwayland-server-fractional-scale-v1.h"
 
-class QWaylandSurface;
+class QWaylandOutput;
+class FractionalScale;
 
-class FractionalScaleGlobal : public QObject
+// wp_fractional_scale_manager_v1: tells each surface the scale of the output. The scale is an integer for now
+// (QWaylandOutput::scaleFactor()); clients draw with it and set the logical size with wp_viewporter.
+class FractionalScaleManager
+    : public QWaylandCompositorExtensionTemplate<FractionalScaleManager>
+    , public QtWaylandServer::wp_fractional_scale_manager_v1
 {
     Q_OBJECT
 public:
-    explicit FractionalScaleGlobal(QObject *parent = nullptr);
-    void bind(wl_client *client, uint32_t version, uint32_t id);
-};
+    FractionalScaleManager(QWaylandCompositor *compositor, QWaylandOutput *output);
 
-class FractionalScaleManager : public QObject, public QtWaylandServer::wp_fractional_scale_manager_v1
-{
-public:
-    FractionalScaleManager(wl_client *client, uint32_t version, uint32_t id, QObject *parent);
-    ~FractionalScaleManager();
+    void initialize() override;
+    static const wl_interface *interface();
+
+    // The scale in the protocol's unit: 1/120
+    int preferredScale() const;
 
 protected:
-    void wp_fractional_scale_manager_v1_destroy_resource(Resource *resource) override;
     void wp_fractional_scale_manager_v1_destroy(Resource *resource) override;
-    void wp_fractional_scale_manager_v1_get_fractional_scale(Resource *resource, uint32_t id, ::wl_resource *surface) override;
+    void wp_fractional_scale_manager_v1_get_fractional_scale(Resource *resource, uint32_t id,
+                                                             ::wl_resource *surface) override;
+
+private:
+    friend class FractionalScale;
+    void sendPreferredScale();
+
+    QPointer<QWaylandOutput> m_output;
+    QList<FractionalScale *> m_scales;
 };
 
-class FractionalScale
-    : public QObject
-    , public QtWaylandServer::wp_fractional_scale_v1
+class FractionalScale : public QtWaylandServer::wp_fractional_scale_v1
 {
 public:
-    FractionalScale(QWaylandSurface *surface, uint32_t version, uint32_t id, QObject *parent);
+    FractionalScale(FractionalScaleManager *manager, QWaylandSurface *surface, wl_client *client, uint32_t id);
     ~FractionalScale();
+
+    QWaylandSurface *surface() const;
 
 protected:
     void wp_fractional_scale_v1_destroy_resource(Resource *resource) override;
     void wp_fractional_scale_v1_destroy(Resource *resource) override;
 
 private:
-    QWaylandSurface *m_surface = nullptr;
-    qreal m_scale = 1.0;
+    QPointer<FractionalScaleManager> m_manager;
+    QPointer<QWaylandSurface> m_surface;
 };
 
 #endif

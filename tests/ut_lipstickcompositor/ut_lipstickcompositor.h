@@ -78,6 +78,10 @@ private slots:
     void testEventWithoutBackSynthesis();
     void testOpenUrlWithoutHandlerUsesPortal();
     void testOpenUrlWithHandlerEmitsSignal();
+    void testDefaultOutputScale();
+    void testOutputScaleFromDconf();
+    // Creates the Wayland display: keep it the last test
+    void testClientSeesOutputScaleAndGlobals();
 
 private:
     LipstickCompositor *compositor;
