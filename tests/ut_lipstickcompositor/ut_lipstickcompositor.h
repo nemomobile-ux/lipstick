@@ -18,6 +18,8 @@
 
 #include <QtTest/QtTest>
 #include <QDBusObjectPath>
+#include <QDBusUnixFileDescriptor>
+#include <QFile>
 
 class LipstickCompositor;
 class LipstickCompositorWindow;
@@ -36,6 +38,7 @@ class FakeOpenUriPortal : public QObject
 public:
     QStringList uris;
     QStringList activationTokens;
+    QStringList files;
 
 public slots:
     QDBusObjectPath OpenURI(const QString &parentWindow, const QString &uri, const QVariantMap &options)
@@ -44,6 +47,17 @@ public slots:
         uris.append(uri);
         activationTokens.append(options.value(QStringLiteral("activation_token")).toString());
         return QDBusObjectPath(QStringLiteral("/org/freedesktop/portal/desktop/request/1_1/t"));
+    }
+
+    // Records the content of the file given as a descriptor
+    QDBusObjectPath OpenFile(const QString &parentWindow, const QDBusUnixFileDescriptor &fd, const QVariantMap &options)
+    {
+        Q_UNUSED(parentWindow);
+        QFile file;
+        if (file.open(fd.fileDescriptor(), QIODevice::ReadOnly))
+            files.append(QString::fromUtf8(file.readAll()));
+        activationTokens.append(options.value(QStringLiteral("activation_token")).toString());
+        return QDBusObjectPath(QStringLiteral("/org/freedesktop/portal/desktop/request/1_2/t"));
     }
 };
 
@@ -78,6 +92,7 @@ private slots:
     void testSetUpdatesEnabledNowCompletes();
     void testEventWithoutBackSynthesis();
     void testOpenUrlWithoutHandlerUsesPortal();
+    void testOpenLocalFileUsesPortalOpenFile();
     void testOpenUrlWithHandlerEmitsSignal();
     void testDefaultOutputScale();
     void testOutputScaleFromDconf();
