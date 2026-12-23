@@ -14,6 +14,7 @@
 ****************************************************************************/
 
 #include <QtTest/QtTest>
+#include <QTemporaryFile>
 #include <QClipboard>
 #include <QQuickItem>
 #include <QGuiApplication>
@@ -492,6 +493,36 @@ void Ut_LipstickCompositor::testOpenUrlWithoutHandlerUsesPortal()
     // A link in lipstick itself: the user tapped it, the app may come to the front
     QVERIFY(compositor->openUrl(QUrl(QStringLiteral("https://example.org/home"))));
     QTRY_COMPARE(portal.uris.size(), 2);
+    QVERIFY(compositor->m_xdgActivation->useToken(portal.activationTokens.at(1)));
+
+    bus.unregisterObject(QStringLiteral("/org/freedesktop/portal/desktop"));
+    bus.unregisterService(QStringLiteral("org.freedesktop.portal.Desktop"));
+}
+
+void Ut_LipstickCompositor::testOpenLocalFileUsesPortalOpenFile()
+{
+    // The portal refuses file:// URLs in OpenURI ("Not handling file uri"), so a local file goes to OpenFile
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    QVERIFY2(bus.isConnected(), "the test needs a session bus (dbus-run-session)");
+    FakeOpenUriPortal portal;
+    QVERIFY(bus.registerService(QStringLiteral("org.freedesktop.portal.Desktop")));
+    QVERIFY(bus.registerObject(QStringLiteral("/org/freedesktop/portal/desktop"), &portal,
+                               QDBusConnection::ExportAllSlots));
+    QTemporaryFile file;
+    QVERIFY(file.open());
+    file.write("picture data");
+    file.close();
+
+    QVERIFY(compositor->openUrl(nullptr, QUrl::fromLocalFile(file.fileName())));
+    QTRY_COMPARE(portal.files, QStringList(QStringLiteral("picture data")));
+    QCOMPARE(portal.uris, QStringList());
+    // The app that opens the file gets an activation token, as with OpenURI
+    QCOMPARE(portal.activationTokens.size(), 1);
+    QVERIFY(!portal.activationTokens.at(0).isEmpty());
+    QVERIFY(!compositor->m_xdgActivation->useToken(portal.activationTokens.at(0)));
+
+    QVERIFY(compositor->openUrl(QUrl::fromLocalFile(file.fileName())));
+    QTRY_COMPARE(portal.files.size(), 2);
     QVERIFY(compositor->m_xdgActivation->useToken(portal.activationTokens.at(1)));
 
     bus.unregisterObject(QStringLiteral("/org/freedesktop/portal/desktop"));

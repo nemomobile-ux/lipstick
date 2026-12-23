@@ -26,6 +26,8 @@
 #include <QMimeData>
 #include <QVariantList>
 #include <QDBusPendingCallWatcher>
+#include <QDBusUnixFileDescriptor>
+#include <QFile>
 #include <QtGui/qpa/qplatformnativeinterface.h>
 #include "homeapplication.h"
 #include "touchscreen/touchscreen.h"
@@ -411,15 +413,31 @@ bool LipstickCompositor::openUrl(const QUrl &url, bool canActivate)
 
     // No home screen handles the URL: ask xdg-desktop-portal, as a Qt app does on other desktops. The portal opens
     // the default application of the scheme or file type (mimeapps.list, MimeType in the desktop files).
-    QDBusMessage message = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.portal.Desktop"),
-                                                          QStringLiteral("/org/freedesktop/portal/desktop"),
-                                                          QStringLiteral("org.freedesktop.portal.OpenURI"),
-                                                          QStringLiteral("OpenURI"));
     // The portal starts the app with the token (XDG_ACTIVATION_TOKEN); the app gives it back to bring its window to
     // the front, also when it runs already
     QVariantMap options;
     options.insert(QStringLiteral("activation_token"), m_xdgActivation->newToken(canActivate));
-    message << QString() << url.toString() << options;
+    // OpenURI refuses file:// URLs; a local file goes to OpenFile as an open file descriptor.
+    QDBusMessage message;
+    if (url.isLocalFile()) {
+        QFile file(url.toLocalFile());
+        if (!file.open(QIODevice::ReadOnly)) {
+            qWarning() << "Cannot open" << url << ":" << file.errorString();
+            return false;
+        }
+        message = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.portal.Desktop"),
+                                                 QStringLiteral("/org/freedesktop/portal/desktop"),
+                                                 QStringLiteral("org.freedesktop.portal.OpenURI"),
+                                                 QStringLiteral("OpenFile"));
+        // The message keeps its own copy of the descriptor, so the file may close here
+        message << QString() << QVariant::fromValue(QDBusUnixFileDescriptor(file.handle())) << options;
+    } else {
+        message = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.portal.Desktop"),
+                                                 QStringLiteral("/org/freedesktop/portal/desktop"),
+                                                 QStringLiteral("org.freedesktop.portal.OpenURI"),
+                                                 QStringLiteral("OpenURI"));
+        message << QString() << url.toString() << options;
+    }
     QDBusPendingCallWatcher *watcher
             = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(message), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this, [url](QDBusPendingCallWatcher *call) {
