@@ -37,6 +37,7 @@
 #include "lipsticksettings.h"
 #include "lipstickrecorder.h"
 #include "lipstickfractionalscale.h"
+#include "lipstickxdgactivation.h"
 #include "lipstickinputdevices.h"
 #include <qpa/qwindowsysteminterface.h>
 #include "logging.h"
@@ -89,6 +90,7 @@ LipstickCompositor::LipstickCompositor()
     , m_completed(false)
     , m_synthesizeBackEvent(true)
     , m_onUpdatesDisabledUnfocusedWindowId(0)
+    , m_xdgActivation(nullptr)
     , m_fakeRepaintTriggered(false)
     , m_ambientModeEnabled(false)
     , m_queuedSetUpdatesEnabledCalls()
@@ -183,6 +185,9 @@ LipstickCompositor::LipstickCompositor()
 
     m_recorder = new LipstickRecorderManager(this);
     new FractionalScaleManager(this, m_output);
+    m_xdgActivation = new XdgActivationManager(this);
+    connect(m_xdgActivation, &XdgActivationManager::activationRequested,
+            this, &LipstickCompositor::onActivationRequested);
 
     // Like the scale of a monitor in phoc, mutter or KWin. Clients draw with it; lipstick's own window and its QML
     // stay in screen pixels.
@@ -313,6 +318,15 @@ void LipstickCompositor::onWindowActivated()
     }
 }
 
+// The home screen brings the window to the front (windowRaised), as when the user picks it in the switcher
+void LipstickCompositor::onActivationRequested(QWaylandSurface *surface)
+{
+    LipstickCompositorWindow *window = surfaceWindow(surface);
+    if (window) {
+        emit windowRaised(window);
+    }
+}
+
 void LipstickCompositor::onToplevelMaximized()
 {
     QWaylandXdgToplevel *toplevel = qobject_cast<QWaylandXdgToplevel *>(sender());
@@ -375,13 +389,20 @@ void LipstickCompositor::onSurfaceCreated(QWaylandSurface *surface)
     connect(surface, SIGNAL(damaged(QRegion)), this, SLOT(surfaceDamaged(QRegion)));
 }
 
+// A Qt app gives its links to lipstick (qt_windowmanager.open_url) instead of the portal
 bool LipstickCompositor::openUrl(QWaylandClient *client, const QUrl &url)
 {
-    Q_UNUSED(client);
-    return openUrl(url);
+    const bool canActivate = client && m_xdgActivation->clientHasKeyboardFocus(client->client());
+    return openUrl(url, canActivate);
 }
 
+// A link in lipstick itself, which the user tapped
 bool LipstickCompositor::openUrl(const QUrl &url)
+{
+    return openUrl(url, true);
+}
+
+bool LipstickCompositor::openUrl(const QUrl &url, bool canActivate)
 {
     if (isSignalConnected(QMetaMethod::fromSignal(&LipstickCompositor::openUrlRequested))) {
         emit openUrlRequested(url);
@@ -394,7 +415,11 @@ bool LipstickCompositor::openUrl(const QUrl &url)
                                                           QStringLiteral("/org/freedesktop/portal/desktop"),
                                                           QStringLiteral("org.freedesktop.portal.OpenURI"),
                                                           QStringLiteral("OpenURI"));
-    message << QString() << url.toString() << QVariantMap();
+    // The portal starts the app with the token (XDG_ACTIVATION_TOKEN); the app gives it back to bring its window to
+    // the front, also when it runs already
+    QVariantMap options;
+    options.insert(QStringLiteral("activation_token"), m_xdgActivation->newToken(canActivate));
+    message << QString() << url.toString() << options;
     QDBusPendingCallWatcher *watcher
             = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(message), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this, [url](QDBusPendingCallWatcher *call) {
