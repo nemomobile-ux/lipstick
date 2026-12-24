@@ -167,6 +167,7 @@ public:
         openUrl(QUrl(url));
     }
     Q_INVOKABLE bool openUrl(const QUrl &url);
+    void activateServiceOwner(const QString &service);
     void checkMimeSupported(const QString &mimeType, const QDBusMessage &message,
                             const QDBusConnection &connection);
     void checkUrlSupported(const QString &url, const QDBusMessage &message,

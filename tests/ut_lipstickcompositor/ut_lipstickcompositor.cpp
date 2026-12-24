@@ -23,6 +23,7 @@
 #include <QWaylandViewporter>
 #include <wayland-client.h>
 #include <cstring>
+#include <functional>
 
 #include "homeapplication.h"
 #include "lipstickcompositor.h"
@@ -715,6 +716,40 @@ void Ut_LipstickCompositor::testXdgActivationTokens()
 
     // Nobody has the keyboard focus here
     QVERIFY(!activation.clientHasKeyboardFocus(nullptr));
+}
+
+void Ut_LipstickCompositor::testActivateServiceOwner()
+{
+    // The test process owns the service of the notification action
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    const QString service = QStringLiteral("org.nemomobile.lipstick.UtActivation");
+    QVERIFY(bus.registerService(service));
+
+    const qint64 pid = QCoreApplication::applicationPid();
+    std::function<LipstickCompositorWindow *(int, qint64)> addMappedWindow = [this](int id, qint64 windowPid) {
+        LipstickCompositorWindow *window = new LipstickCompositorWindow(id, QString(), nullptr);
+        window->m_processId = windowPid;
+        window->m_mapped = true;
+        compositor->m_windows.insert(id, window);
+        compositor->m_mappedSurfaces.insert(id, window);
+        return window;
+    };
+    LipstickCompositorWindow *older = addMappedWindow(3, pid);
+    LipstickCompositorWindow *newer = addMappedWindow(4, pid);
+    LipstickCompositorWindow *otherApp = addMappedWindow(5, pid + 1);
+
+    QSignalSpy spy(compositor, &LipstickCompositor::windowRaised);
+    compositor->activateServiceOwner(service);
+    QCOMPARE(spy.size(), 1);
+    QCOMPARE(spy.at(0).at(0).value<QObject *>(), newer);
+
+    compositor->activateServiceOwner(QStringLiteral("org.nemomobile.lipstick.NoOwner"));
+    QCOMPARE(spy.size(), 1);
+
+    bus.unregisterService(service);
+    delete older;
+    delete newer;
+    delete otherApp;
 }
 
 LIPSTICK_TEST_MAIN(Ut_LipstickCompositor)

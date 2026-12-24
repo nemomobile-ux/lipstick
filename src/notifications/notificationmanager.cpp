@@ -38,6 +38,7 @@
 #include "categorydefinitionstore.h"
 #include "notificationmanageradaptor.h"
 #include "notificationmanager.h"
+#include "lipstickcompositor.h"
 
 // Define this if you'd like to see debug messages from the notification manager
 #ifdef DEBUG_NOTIFICATIONS
@@ -1451,6 +1452,10 @@ void NotificationManager::invokeAction(const QString &action, const QString &act
                 // the notification, but likely this is enough for the action type
                 if (actionText.isEmpty()) {
                     emit remoteActionActivated(remoteAction, notification->privilegedSource());
+                    LipstickCompositor *compositor = LipstickCompositor::instance();
+                    if (compositor && action == QLatin1String("default")) {
+                        compositor->activateServiceOwner(remoteAction.section(' ', 0, 0, QString::SectionSkipEmpty));
+                    }
                 } else {
                     emit remoteTextActionActivated(remoteAction, actionText, notification->privilegedSource());
                 }

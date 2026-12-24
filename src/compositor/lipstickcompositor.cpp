@@ -25,7 +25,9 @@
 #include <QSettings>
 #include <QMimeData>
 #include <QVariantList>
+#include <QDBusConnectionInterface>
 #include <QDBusPendingCallWatcher>
+#include <QDBusReply>
 #include <QDBusUnixFileDescriptor>
 #include <QFile>
 #include <QtGui/qpa/qplatformnativeinterface.h>
@@ -326,6 +328,29 @@ void LipstickCompositor::onActivationRequested(QWaylandSurface *surface)
     LipstickCompositorWindow *window = surfaceWindow(surface);
     if (window) {
         emit windowRaised(window);
+    }
+}
+
+// A notification tap: the app that handles the action comes to the front, as GNOME Shell activates the app
+void LipstickCompositor::activateServiceOwner(const QString &service)
+{
+    QDBusConnectionInterface *bus = QDBusConnection::sessionBus().interface();
+    if (!bus) {
+        return;
+    }
+    const QDBusReply<uint> pid = bus->servicePid(service);
+    if (!pid.isValid()) {
+        return;
+    }
+    LipstickCompositorWindow *newest = nullptr;
+    for (LipstickCompositorWindow *window : std::as_const(m_mappedSurfaces)) {
+        if (window->processId() == pid.value() && !window->m_popup
+                && (!newest || window->windowId() > newest->windowId())) {
+            newest = window;
+        }
+    }
+    if (newest) {
+        emit windowRaised(newest);
     }
 }
 

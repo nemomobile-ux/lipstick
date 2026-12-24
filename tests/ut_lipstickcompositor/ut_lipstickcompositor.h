@@ -99,6 +99,7 @@ private slots:
     // Creates the Wayland display: keep it the last test
     void testClientSeesOutputScaleAndGlobals();
     void testXdgActivationTokens();
+    void testActivateServiceOwner();
 
 private:
     LipstickCompositor *compositor;
