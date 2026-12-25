@@ -21,6 +21,7 @@
 #include "homewindow.h"
 #include "lipstickqmlpath.h"
 #include "logging.h"
+#include "notifications/notificationmanager.h"
 #include "utilities/closeeventeater.h"
 
 #include <QDir>
@@ -285,20 +286,46 @@ void BluetoothObexAgent::obexDataTransferFinished(BluezQt::ObexTransfer::Status 
 
         if (QFile::rename(m_temporaryPath, resultPath)) {
             emit transferFinished(resultPath);
+            NotificationManager::instance()->Notify(QStringLiteral("bluetooth"),
+                                                    0,
+                                                    QStringLiteral("icon-system-bluetooth"),
+                                                    tr("File received"),
+                                                    tr("%1 was received from %2").arg(m_transferName, m_deviceName),
+                                                    QStringList(),
+                                                    QVariantHash(),
+                                                    -1);
         } else {
             qCWarning(lcLipstickBtAgentLog) << "BT: failed to move received file to" << resultPath;
             cleanupTemporaryFile();
             emit transferError();
+            NotificationManager::instance()->Notify(QStringLiteral("bluetooth"),
+                                                    0,
+                                                    QStringLiteral("icon-system-bluetooth"),
+                                                    tr("File transfer failed"),
+                                                    tr("Could not save %1 from %2").arg(m_transferName, m_deviceName),
+                                                    QStringList(),
+                                                    QVariantHash(),
+                                                    -1);
         }
         m_pendingTransfer = BluezQt::ObexTransferPtr();
         m_temporaryPath.clear();
         m_transferName.clear();
     } else if (status == BluezQt::ObexTransfer::Error) {
         cleanupTemporaryFile();
+        const QString failedName = m_transferName;
+        const QString failedDevice = m_deviceName;
         m_pendingTransfer = BluezQt::ObexTransferPtr();
         m_temporaryPath.clear();
         m_transferName.clear();
         emit transferError();
+        NotificationManager::instance()->Notify(QStringLiteral("bluetooth"),
+                                                0,
+                                                QStringLiteral("icon-system-bluetooth"),
+                                                tr("File transfer failed"),
+                                                tr("Transfer of %1 from %2 failed").arg(failedName, failedDevice),
+                                                QStringList(),
+                                                QVariantHash(),
+                                                -1);
     }
 }
 
