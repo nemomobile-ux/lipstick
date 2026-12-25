@@ -55,10 +55,17 @@ public:
     void requestConfirmation(BluezQt::DevicePtr device, const QString &passkey, const BluezQt::Request<> &request) override;
     void requestAuthorization(BluezQt::DevicePtr device, const BluezQt::Request<> &request) override;
     void authorizeService(BluezQt::DevicePtr device, const QString &uuid, const BluezQt::Request<> &request) override;
+    void cancel() override;
+    void release() override;
 
     Q_INVOKABLE void pair(const QString &btMacAddress);
     Q_INVOKABLE void unPair(const QString &btMacAddress);
     Q_INVOKABLE void connectDevice(const QString &btMacAddress);
+
+    Q_INVOKABLE void acceptRequest();
+    Q_INVOKABLE void rejectRequest();
+    Q_INVOKABLE void providePinCode(const QString &pinCode);
+    Q_INVOKABLE void providePasskey(quint32 passkey);
 
     bool connected();
     bool available();
@@ -88,6 +95,15 @@ signals:
     void deviceChanged();
 
 private:
+    enum class PendingRequest {
+        None,
+        Confirmation,
+        PinCode,
+        Passkey,
+        Authorization,
+        AuthorizeService
+    };
+
     void initManagerJobResult(BluezQt::InitManagerJob *job);
     void registerAgentFinished(BluezQt::PendingCall *call);
     void requestDefaultAgentFinished(BluezQt::PendingCall *call);
@@ -97,6 +113,10 @@ private:
     void updateConnectedStatus();
 
     void calcAvailable(BluezQt::AdapterPtr adapter);
+    void setCurrentDevice(BluezQt::DevicePtr device);
+    void showDialog();
+    void hideDialog();
+    void clearPendingRequest();
 
     BluezQt::DevicePtr m_device;
     BluezQt::Manager *m_manager;
@@ -109,6 +129,13 @@ private:
     QString m_deviceAddress;
     QString m_devicePassKey;
     QString m_deviceName;
+
+    PendingRequest m_pendingRequest;
+    BluezQt::Request<> m_confirmationRequest;
+    BluezQt::Request<> m_authorizationRequest;
+    BluezQt::Request<> m_authorizeServiceRequest;
+    BluezQt::Request<QString> m_pinCodeRequest;
+    BluezQt::Request<quint32> m_passkeyRequest;
 };
 
 #endif // BLUETOOTHAGENT_H

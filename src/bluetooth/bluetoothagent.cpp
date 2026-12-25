@@ -20,7 +20,6 @@
 #include "bluetoothagent.h"
 #include "logging.h"
 #include "homewindow.h"
-#include "bluetoothagent.h"
 #include "lipstickqmlpath.h"
 #include "utilities/closeeventeater.h"
 
@@ -42,6 +41,7 @@ BluetoothAgent::BluetoothAgent(QObject *parent)
     , m_available(false)
     , m_registerAgent(false)
     , m_requestDialogWindow(nullptr)
+    , m_pendingRequest(PendingRequest::None)
 {
     BluezQt::InitManagerJob *job = m_manager->init();
     job->start();
@@ -49,7 +49,7 @@ BluetoothAgent::BluetoothAgent(QObject *parent)
     connect(job, &BluezQt::InitManagerJob::result,
             this, &BluetoothAgent::initManagerJobResult);
 
-    connect(m_manager,&BluezQt::Manager::usableAdapterChanged,
+    connect(m_manager, &BluezQt::Manager::usableAdapterChanged,
             this, &BluetoothAgent::usableAdapterChanged);
 
     connect(m_manager, &BluezQt::Manager::adapterAdded,
@@ -58,12 +58,20 @@ BluetoothAgent::BluetoothAgent(QObject *parent)
     connect(m_manager, &BluezQt::Manager::adapterRemoved,
             this, &BluetoothAgent::calcAvailable);
 
+    connect(this, &BluetoothAgent::requestConfirmationAccept,
+            this, &BluetoothAgent::acceptRequest);
+    connect(this, &BluetoothAgent::requestConfirmationReject,
+            this, &BluetoothAgent::rejectRequest);
+
     usableAdapterChanged(m_usableAdapter);
     QTimer::singleShot(0, this, SLOT(createWindow()));
 }
 
 BluetoothAgent::~BluetoothAgent()
 {
+    if (m_manager) {
+        m_manager->unregisterAgent(this);
+    }
     delete m_requestDialogWindow;
 }
 
@@ -77,32 +85,97 @@ BluezQt::Agent::Capability BluetoothAgent::capability() const
     return DisplayYesNo;
 }
 
+void BluetoothAgent::setCurrentDevice(BluezQt::DevicePtr device)
+{
+    m_device = device;
+    if (m_device) {
+        m_deviceAddress = m_device->address();
+        m_deviceName = m_device->name();
+    } else {
+        m_deviceAddress.clear();
+        m_deviceName.clear();
+    }
+}
+
+void BluetoothAgent::showDialog()
+{
+    if (m_requestDialogWindow && !m_requestDialogWindow->isVisible()) {
+        m_requestDialogWindow->show();
+        emit windowVisibleChanged();
+    }
+}
+
+void BluetoothAgent::hideDialog()
+{
+    if (m_requestDialogWindow && m_requestDialogWindow->isVisible()) {
+        m_requestDialogWindow->hide();
+        emit windowVisibleChanged();
+    }
+}
+
+void BluetoothAgent::clearPendingRequest()
+{
+    m_pendingRequest = PendingRequest::None;
+    m_confirmationRequest = BluezQt::Request<>();
+    m_authorizationRequest = BluezQt::Request<>();
+    m_authorizeServiceRequest = BluezQt::Request<>();
+    m_pinCodeRequest = BluezQt::Request<QString>();
+    m_passkeyRequest = BluezQt::Request<quint32>();
+}
+
 void BluetoothAgent::requestPinCode(BluezQt::DevicePtr device,
                                     const BluezQt::Request<QString> &request)
 {
-    m_device = device;
-    request.accept(QString());
+    if (m_pendingRequest != PendingRequest::None) {
+        request.reject();
+        return;
+    }
+
+    m_pendingRequest = PendingRequest::PinCode;
+    m_pinCodeRequest = request;
+    setCurrentDevice(device);
+    m_devicePassKey.clear();
+    emit deviceChanged();
+    emit showRequiesDialog();
+    showDialog();
 }
 
 void BluetoothAgent::displayPinCode(BluezQt::DevicePtr device,
                                     const QString &pinCode)
 {
-    m_device = device;
+    setCurrentDevice(device);
+    m_devicePassKey = pinCode;
+    emit deviceChanged();
     emit showPinCode(pinCode);
+    emit showRequiesDialog();
+    showDialog();
 }
 
 void BluetoothAgent::requestPasskey(BluezQt::DevicePtr device, const BluezQt::Request<quint32> &request)
 {
-    Q_UNUSED(request)
-    m_device = device;
+    if (m_pendingRequest != PendingRequest::None) {
+        request.reject();
+        return;
+    }
+
+    m_pendingRequest = PendingRequest::Passkey;
+    m_passkeyRequest = request;
+    setCurrentDevice(device);
+    m_devicePassKey.clear();
+    emit deviceChanged();
+    emit showRequiesDialog();
+    showDialog();
 }
 
 void BluetoothAgent::displayPasskey(BluezQt::DevicePtr device, const QString &passkey, const QString &entered)
 {
-    Q_UNUSED(passkey)
     Q_UNUSED(entered)
-    m_device = device;
+    setCurrentDevice(device);
+    m_devicePassKey = passkey;
+    emit deviceChanged();
     emit showPasskey(passkey, entered);
+    emit showRequiesDialog();
+    showDialog();
 }
 
 void BluetoothAgent::registerAgent()
@@ -121,8 +194,9 @@ void BluetoothAgent::createWindow()
     m_requestDialogWindow = new HomeWindow();
     m_requestDialogWindow->setGeometry(QRect(QPoint(), QGuiApplication::primaryScreen()->size()));
     m_requestDialogWindow->setCategory(QLatin1String("notification"));
-    m_requestDialogWindow->setWindowTitle(tr("Confirmation dialog"));
+    m_requestDialogWindow->setWindowTitle(tr("Bluetooth confirmation"));
     m_requestDialogWindow->setContextProperty("initialSize", QGuiApplication::primaryScreen()->size());
+    m_requestDialogWindow->setContextProperty("bluetoothAgent", this);
     m_requestDialogWindow->setSource(QmlPath::to("bluetooth/RequestConfirmationDialog.qml"));
     m_requestDialogWindow->installEventFilter(new CloseEventEater(this));
 }
@@ -130,7 +204,7 @@ void BluetoothAgent::createWindow()
 void BluetoothAgent::pair(const QString &btMacAddress)
 {
     m_device = m_manager->deviceForAddress(btMacAddress);
-    if(!m_device) {
+    if (!m_device) {
         qCWarning(lcLipstickBtAgentLog) << "BT: Device not found";
         return;
     }
@@ -145,7 +219,7 @@ void BluetoothAgent::pair(const QString &btMacAddress)
 void BluetoothAgent::connectDevice(const QString &btMacAddress)
 {
     m_device = m_manager->deviceForAddress(btMacAddress);
-    if(!m_device) {
+    if (!m_device) {
         qCWarning(lcLipstickBtAgentLog) << "BT: Device not found";
         return;
     }
@@ -155,13 +229,13 @@ void BluetoothAgent::connectDevice(const QString &btMacAddress)
 
 void BluetoothAgent::pairFinished(BluezQt::PendingCall *call)
 {
-    if(call->error()) {
+    if (call->error()) {
         qCWarning(lcLipstickBtAgentLog) << "BT: pairFinished error" << call->errorText();
         emit error(call->errorText());
     } else {
         QString btMacAddress = call->userData().toString();
         m_device = m_manager->deviceForAddress(btMacAddress);
-        if(m_device) {
+        if (m_device) {
             m_device->connectToDevice();
         }
     }
@@ -171,19 +245,19 @@ void BluetoothAgent::pairFinished(BluezQt::PendingCall *call)
 void BluetoothAgent::unPair(const QString &btMacAddress)
 {
     m_device = m_manager->deviceForAddress(btMacAddress);
-    if(!m_device) {
+    if (!m_device) {
         return;
     }
 
-    if(m_usableAdapter) {
+    if (m_usableAdapter) {
         m_usableAdapter->removeDevice(m_device);
     }
 }
 
 void BluetoothAgent::usableAdapterChanged(BluezQt::AdapterPtr adapter)
 {
-    if(adapter && m_usableAdapter != adapter) {
-        if(m_usableAdapter) {
+    if (adapter && m_usableAdapter != adapter) {
+        if (m_usableAdapter) {
             disconnect(m_usableAdapter.data(), nullptr, this, nullptr);
         }
 
@@ -193,7 +267,7 @@ void BluetoothAgent::usableAdapterChanged(BluezQt::AdapterPtr adapter)
                 this, &BluetoothAgent::updateConnectedStatus);
         updateConnectedStatus();
         emit adapterAdded(adapter);
-        if(!m_registerAgent) {
+        if (!m_registerAgent) {
             registerAgent();
         }
     }
@@ -203,22 +277,24 @@ void BluetoothAgent::requestConfirmation(BluezQt::DevicePtr device,
                                          const QString &passkey,
                                          const BluezQt::Request<> &request)
 {
-    m_device = device;
-    m_deviceAddress = m_device->address();
-    m_deviceName = m_device->name();
+    if (m_pendingRequest != PendingRequest::None) {
+        request.reject();
+        return;
+    }
+
+    m_pendingRequest = PendingRequest::Confirmation;
+    m_confirmationRequest = request;
+    setCurrentDevice(device);
     m_devicePassKey = passkey;
-
+    emit deviceChanged();
     emit showRequiesDialog();
-
-    connect(this, &BluetoothAgent::requestConfirmationAccept, this, [=] {
-        request.accept();
-    });
+    showDialog();
 }
 
 void BluetoothAgent::requestAuthorization(BluezQt::DevicePtr device,
                                           const BluezQt::Request<> &request)
 {
-    m_device = device;
+    Q_UNUSED(device)
     request.accept();
 }
 
@@ -226,10 +302,94 @@ void BluetoothAgent::authorizeService(BluezQt::DevicePtr device,
                                       const QString &uuid,
                                       const BluezQt::Request<> &request)
 {
-    Q_UNUSED(uuid);
-
-    m_device = device;
+    Q_UNUSED(device)
+    Q_UNUSED(uuid)
     request.accept();
+}
+
+void BluetoothAgent::cancel()
+{
+    qCDebug(lcLipstickBtAgentLog) << "BT: agent request canceled by BlueZ";
+    clearPendingRequest();
+    hideDialog();
+}
+
+void BluetoothAgent::release()
+{
+    qCDebug(lcLipstickBtAgentLog) << "BT: agent released by BlueZ";
+    clearPendingRequest();
+    hideDialog();
+    m_registerAgent = false;
+}
+
+void BluetoothAgent::acceptRequest()
+{
+    switch (m_pendingRequest) {
+    case PendingRequest::Confirmation:
+        m_confirmationRequest.accept();
+        break;
+    case PendingRequest::Authorization:
+        m_authorizationRequest.accept();
+        break;
+    case PendingRequest::AuthorizeService:
+        m_authorizeServiceRequest.accept();
+        break;
+    case PendingRequest::PinCode:
+    case PendingRequest::Passkey:
+    case PendingRequest::None:
+        return;
+    }
+
+    clearPendingRequest();
+    hideDialog();
+}
+
+void BluetoothAgent::rejectRequest()
+{
+    switch (m_pendingRequest) {
+    case PendingRequest::Confirmation:
+        m_confirmationRequest.reject();
+        break;
+    case PendingRequest::Authorization:
+        m_authorizationRequest.reject();
+        break;
+    case PendingRequest::AuthorizeService:
+        m_authorizeServiceRequest.reject();
+        break;
+    case PendingRequest::PinCode:
+        m_pinCodeRequest.reject();
+        break;
+    case PendingRequest::Passkey:
+        m_passkeyRequest.reject();
+        break;
+    case PendingRequest::None:
+        return;
+    }
+
+    clearPendingRequest();
+    hideDialog();
+}
+
+void BluetoothAgent::providePinCode(const QString &pinCode)
+{
+    if (m_pendingRequest != PendingRequest::PinCode) {
+        return;
+    }
+
+    m_pinCodeRequest.accept(pinCode);
+    clearPendingRequest();
+    hideDialog();
+}
+
+void BluetoothAgent::providePasskey(quint32 passkey)
+{
+    if (m_pendingRequest != PendingRequest::Passkey) {
+        return;
+    }
+
+    m_passkeyRequest.accept(passkey);
+    clearPendingRequest();
+    hideDialog();
 }
 
 void BluetoothAgent::initManagerJobResult(BluezQt::InitManagerJob *job)
@@ -265,15 +425,17 @@ void BluetoothAgent::requestDefaultAgentFinished(BluezQt::PendingCall *call)
 void BluetoothAgent::updateConnectedStatus()
 {
     bool isSomebodyConnected = false;
-    QList<QSharedPointer<BluezQt::Device>> devices = m_usableAdapter->devices();
-    for (const QSharedPointer<BluezQt::Device> &device : std::as_const(devices)) {
-        if (device->isConnected()) {
-            isSomebodyConnected = true;
-            break;
+    if (m_usableAdapter) {
+        const QList<QSharedPointer<BluezQt::Device>> devices = m_usableAdapter->devices();
+        for (const QSharedPointer<BluezQt::Device> &device : devices) {
+            if (device->isConnected()) {
+                isSomebodyConnected = true;
+                break;
+            }
         }
     }
 
-    if(m_connected != isSomebodyConnected) {
+    if (m_connected != isSomebodyConnected) {
         m_connected = isSomebodyConnected;
         emit connectedChanged();
     }
@@ -281,9 +443,10 @@ void BluetoothAgent::updateConnectedStatus()
 
 void BluetoothAgent::calcAvailable(BluezQt::AdapterPtr adapter)
 {
+    Q_UNUSED(adapter)
     bool available = !m_manager->adapters().isEmpty();
 
-    if(available != m_available) {
+    if (available != m_available) {
         m_available = available;
         emit availableChanged();
     }
@@ -307,14 +470,14 @@ bool BluetoothAgent::windowVisible() const
 
 void BluetoothAgent::setWindowVisible(bool visible)
 {
-    if(visible) {
-        if(m_requestDialogWindow && !m_requestDialogWindow->isVisible()) {
-            m_requestDialogWindow->show();
-            emit windowVisibleChanged();
+    if (visible) {
+        showDialog();
+    } else {
+        if (m_pendingRequest != PendingRequest::None) {
+            rejectRequest();
+        } else {
+            hideDialog();
         }
-    } else if(m_requestDialogWindow != 0 && m_requestDialogWindow->isVisible()) {
-        m_requestDialogWindow->hide();
-        emit windowVisibleChanged();
     }
 }
 
