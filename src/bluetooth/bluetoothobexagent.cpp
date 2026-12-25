@@ -257,6 +257,8 @@ QString BluetoothObexAgent::statusToString(BluezQt::ObexTransfer::Status status)
         return QStringLiteral("complete");
     case BluezQt::ObexTransfer::Error:
         return QStringLiteral("error");
+    case BluezQt::ObexTransfer::Unknown:
+        return QStringLiteral("unknown");
     }
 
     return QStringLiteral("unknown");
