@@ -1,0 +1,1 @@
+../bluezqt/initmanagerjob.h

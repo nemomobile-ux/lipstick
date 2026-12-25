@@ -1,0 +1,1 @@
+../bluezqt/obexmanager.h

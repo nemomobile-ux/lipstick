@@ -16,6 +16,8 @@ include_directories(${CMAKE_CURRENT_BINARY_DIR}/../src/)
 include_directories(${CMAKE_SOURCE_DIR}/tests)
 include_directories(${CMAKE_SOURCE_DIR}/tests/stubs)
 
+add_subdirectory(ut_bluetoothagent)
+add_subdirectory(ut_bluetoothobexagent)
 add_subdirectory(ut_closeeventeater)
 add_subdirectory(ut_launcherfolder)
 add_subdirectory(ut_launchermodel)
