@@ -184,6 +184,10 @@ void BluetoothAgent::displayPasskey(BluezQt::DevicePtr device, const QString &pa
 
 void BluetoothAgent::registerAgent()
 {
+    if (m_registerAgent) {
+        return;
+    }
+
     BluezQt::PendingCall *call = m_manager->registerAgent(this);
 
     qCDebug(lcLipstickBtAgentLog) << "BT: bt agent registring";
@@ -448,6 +452,7 @@ void BluetoothAgent::registerAgentFinished(BluezQt::PendingCall *call)
 {
     if (call->error()) {
         qCWarning(lcLipstickBtAgentLog) << "BT: registerAgent() call failed:" << call->errorText();
+        m_registerAgent = false;
         return;
     }
 
@@ -462,8 +467,10 @@ void BluetoothAgent::requestDefaultAgentFinished(BluezQt::PendingCall *call)
     if (call->error()) {
         qCWarning(lcLipstickBtAgentLog) << "BT: requestDefaultAgent() call failed:" << call->errorText();
         emit error(call->errorText());
+        m_registerAgent = false;
+        return;
     }
-    qCDebug(lcLipstickBtAgentLog) << "BT: bt agent registering as system" << objectPath().path();
+    qCDebug(lcLipstickBtAgentLog) << "BT: bt agent registered as default" << objectPath().path();
     m_registerAgent = true;
 }
 
