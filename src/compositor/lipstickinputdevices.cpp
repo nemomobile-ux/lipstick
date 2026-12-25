@@ -20,27 +20,56 @@
 
 // Qt sends to the newest resource of the client: QMultiMap::value(). QMultiMap::values() lists the newest first.
 
-LipstickKeyboard::LipstickKeyboard(QWaylandSeat *seat, QObject *parent)
-    : QWaylandKeyboard(seat, parent)
+struct KeyboardModifiers {
+    uint32_t depressed = 0;
+    uint32_t latched = 0;
+    uint32_t locked = 0;
+    uint32_t group = 0;
+};
+
+// QWaylandKeyboardPrivate keeps these fields private before Qt 6.12; the XKB state holds the same values.
+static KeyboardModifiers keyboardModifiers(const QWaylandKeyboardPrivate *d)
 {
+    KeyboardModifiers modifiers;
+#if QT_CONFIG(xkbcommon)
+    if (xkb_state *state = d->xkbState()) {
+        modifiers.depressed = xkb_state_serialize_mods(state, XKB_STATE_MODS_DEPRESSED);
+        modifiers.latched = xkb_state_serialize_mods(state, XKB_STATE_MODS_LATCHED);
+        modifiers.locked = xkb_state_serialize_mods(state, XKB_STATE_MODS_LOCKED);
+        modifiers.group = xkb_state_serialize_layout(state, XKB_STATE_LAYOUT_EFFECTIVE);
+    }
+#else
+    Q_UNUSED(d);
+#endif
+    return modifiers;
 }
 
 // The wl_keyboard resources of the focused client that Qt does not send to
-QList<wl_resource *> LipstickKeyboard::otherResources()
+static QList<QtWaylandServer::wl_keyboard::Resource *> otherKeyboardResources(QWaylandKeyboard *keyboard)
+{
+    QList<QtWaylandServer::wl_keyboard::Resource *> resources;
+    if (!keyboard->focus())
+        return resources;
+
+    const QWaylandKeyboardPrivate *d = QWaylandKeyboardPrivate::get(keyboard);
+    resources = d->resourceMap().values(keyboard->focus()->waylandClient());
+    // Without a focus client, Qt lost its resource of the client and sends to none of them
+    if (keyboard->focusClient() && !resources.isEmpty())
+        resources.removeFirst();
+    return resources;
+}
+
+static QList<wl_resource *> otherKeyboardHandles(QWaylandKeyboard *keyboard)
 {
     QList<wl_resource *> handles;
-    if (!focus())
-        return handles;
-
-    QWaylandKeyboardPrivate *d = QWaylandKeyboardPrivate::get(this);
-    const QList<QtWaylandServer::wl_keyboard::Resource *> resources
-            = d->resourceMap().values(focus()->waylandClient());
-    for (QtWaylandServer::wl_keyboard::Resource *resource : resources)
+    for (QtWaylandServer::wl_keyboard::Resource *resource : otherKeyboardResources(keyboard))
         handles.append(resource->handle);
-    // Without a focus client, Qt lost its resource of the client and sends to none of them
-    if (focusClient() && !handles.isEmpty())
-        handles.removeFirst();
     return handles;
+}
+
+LipstickKeyboard::LipstickKeyboard(QWaylandSeat *seat, QObject *parent)
+    : QWaylandKeyboard(seat, parent)
+{
 }
 
 void LipstickKeyboard::setFocus(QWaylandSurface *surface)
@@ -49,8 +78,7 @@ void LipstickKeyboard::setFocus(QWaylandSurface *surface)
     QWaylandSurface *oldFocus = focus();
     if (oldFocus && oldFocus != surface) {
         const uint32_t serial = compositor()->nextSerial();
-        const QList<wl_resource *> handles = otherResources();
-        for (wl_resource *handle : handles)
+        for (wl_resource *handle : otherKeyboardHandles(this))
             d->send_leave(handle, serial, oldFocus->resource());
     }
 
@@ -58,23 +86,21 @@ void LipstickKeyboard::setFocus(QWaylandSurface *surface)
 
     QWaylandSurface *newFocus = focus();
     if (newFocus && newFocus != oldFocus) {
-        const uint32_t serial = compositor()->nextSerial();
-        const QByteArray keys = QByteArray::fromRawData(reinterpret_cast<const char *>(d->keys.data()),
-                                                        d->keys.size() * sizeof(uint32_t));
-        const QList<wl_resource *> handles = otherResources();
-        for (wl_resource *handle : handles) {
-            d->send_modifiers(handle, serial, d->modsDepressed, d->modsLatched, d->modsLocked, d->group);
-            d->send_enter(handle, serial, newFocus->resource(), keys);
-        }
+        // sendEnter sends the current modifiers and pressed keys, without accessing Qt private fields
+        for (QtWaylandServer::wl_keyboard::Resource *resource : otherKeyboardResources(this))
+            d->sendEnter(newFocus, resource);
     }
 }
 
 void LipstickKeyboard::sendKeyModifiers(QWaylandClient *client, uint32_t serial)
 {
     QWaylandKeyboardPrivate *d = QWaylandKeyboardPrivate::get(this);
+    const KeyboardModifiers modifiers = keyboardModifiers(d);
     const QList<QtWaylandServer::wl_keyboard::Resource *> resources = d->resourceMap().values(client->client());
-    for (QtWaylandServer::wl_keyboard::Resource *resource : resources)
-        d->send_modifiers(resource->handle, serial, d->modsDepressed, d->modsLatched, d->modsLocked, d->group);
+    for (QtWaylandServer::wl_keyboard::Resource *resource : resources) {
+        d->send_modifiers(resource->handle, serial, modifiers.depressed, modifiers.latched, modifiers.locked,
+                          modifiers.group);
+    }
 }
 
 void LipstickKeyboard::sendKeyPressEvent(uint code)
@@ -91,18 +117,19 @@ void LipstickKeyboard::sendKeyReleaseEvent(uint code)
 
 void LipstickKeyboard::sendKeyToOtherResources(uint code, uint32_t state)
 {
-    const QList<wl_resource *> handles = otherResources();
+    const QList<wl_resource *> handles = otherKeyboardHandles(this);
     if (handles.isEmpty())
         return;
 
     // Qt sends the modifiers to its resource only. Send them before every key: the state is then right for the key.
     QWaylandKeyboardPrivate *d = QWaylandKeyboardPrivate::get(this);
+    const KeyboardModifiers modifiers = keyboardModifiers(d);
     const uint32_t time = compositor()->currentTimeMsecs();
     // Wayland key codes are evdev codes; Qt's codes are XKB key codes, 8 more
     const uint32_t key = code - 8;
     for (wl_resource *handle : handles) {
-        d->send_modifiers(handle, compositor()->nextSerial(), d->modsDepressed, d->modsLatched, d->modsLocked,
-                          d->group);
+        d->send_modifiers(handle, compositor()->nextSerial(), modifiers.depressed, modifiers.latched,
+                          modifiers.locked, modifiers.group);
         d->send_key(handle, compositor()->nextSerial(), time, key, state);
     }
 }

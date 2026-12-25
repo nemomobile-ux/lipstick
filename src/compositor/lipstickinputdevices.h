@@ -38,7 +38,6 @@ public:
     void sendKeyReleaseEvent(uint code) override;
 
 private:
-    QList<wl_resource *> otherResources();
     void sendKeyToOtherResources(uint code, uint32_t state);
 };
 
