@@ -36,6 +36,9 @@ class LIPSTICK_EXPORT BluetoothObexAgent : public BluezQt::ObexAgent {
     Q_PROPERTY(bool windowVisible READ windowVisible WRITE setWindowVisible NOTIFY windowVisibleChanged)
     Q_PROPERTY(QString deviceName READ deviceName NOTIFY transferChanged)
     Q_PROPERTY(QString fileName READ fileName NOTIFY transferChanged)
+    Q_PROPERTY(QString transferStatus READ transferStatus NOTIFY transferProgressChanged)
+    Q_PROPERTY(quint64 bytesTransferred READ bytesTransferred NOTIFY transferProgressChanged)
+    Q_PROPERTY(quint64 bytesTotal READ bytesTotal NOTIFY transferProgressChanged)
 
 public:
     explicit BluetoothObexAgent(QObject* parent = nullptr);
@@ -48,12 +51,16 @@ public:
 
     Q_INVOKABLE void acceptTransfer();
     Q_INVOKABLE void rejectTransfer();
+    Q_INVOKABLE void cancelActiveTransfer();
 
     bool windowVisible() const;
     void setWindowVisible(bool visible);
 
     QString deviceName() const;
     QString fileName() const;
+    QString transferStatus() const;
+    quint64 bytesTransferred() const;
+    quint64 bytesTotal() const;
 
 signals:
     void showRequiesDialog();
@@ -65,6 +72,7 @@ signals:
 
     void windowVisibleChanged();
     void transferChanged();
+    void transferProgressChanged();
 
 private slots:
     void startServiceFinished(BluezQt::PendingCall *call);
@@ -77,6 +85,9 @@ private:
     void showDialog();
     void hideDialog();
     void clearPendingRequest();
+    void updateTransferProgress();
+    void cleanupTemporaryFile();
+    QString statusToString(BluezQt::ObexTransfer::Status status) const;
 
     HomeWindow *m_requestODialogWindow;
 
@@ -86,6 +97,9 @@ private:
 
     QString m_deviceName;
     QString m_fileName;
+    QString m_transferStatus;
+    quint64 m_bytesTransferred;
+    quint64 m_bytesTotal;
 
     BluezQt::Request<QString> m_pendingRequest;
     BluezQt::ObexTransferPtr m_pendingTransfer;
