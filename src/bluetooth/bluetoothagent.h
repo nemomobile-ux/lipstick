@@ -84,6 +84,7 @@ public slots:
 signals:
     void adapterAdded(const BluezQt::AdapterPtr adapter);
     void showRequiesDialog();
+    void showRequestDialog();
     void connectedChanged();
     void availableChanged();
     void error(QString errorString);

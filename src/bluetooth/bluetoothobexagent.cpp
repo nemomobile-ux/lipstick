@@ -82,6 +82,7 @@ void BluetoothObexAgent::authorizePush(BluezQt::ObexTransferPtr transfer, BluezQ
 
     emit transferChanged();
     emit showRequiesDialog();
+    emit showRequestDialog();
     showDialog();
 }
 

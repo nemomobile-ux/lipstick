@@ -137,6 +137,7 @@ void BluetoothAgent::requestPinCode(BluezQt::DevicePtr device,
     m_devicePassKey.clear();
     emit deviceChanged();
     emit showRequiesDialog();
+    emit showRequestDialog();
     showDialog();
 }
 
@@ -148,6 +149,7 @@ void BluetoothAgent::displayPinCode(BluezQt::DevicePtr device,
     emit deviceChanged();
     emit showPinCode(pinCode);
     emit showRequiesDialog();
+    emit showRequestDialog();
     showDialog();
 }
 
@@ -164,6 +166,7 @@ void BluetoothAgent::requestPasskey(BluezQt::DevicePtr device, const BluezQt::Re
     m_devicePassKey.clear();
     emit deviceChanged();
     emit showRequiesDialog();
+    emit showRequestDialog();
     showDialog();
 }
 
@@ -175,6 +178,7 @@ void BluetoothAgent::displayPasskey(BluezQt::DevicePtr device, const QString &pa
     emit deviceChanged();
     emit showPasskey(passkey, entered);
     emit showRequiesDialog();
+    emit showRequestDialog();
     showDialog();
 }
 
@@ -288,6 +292,7 @@ void BluetoothAgent::requestConfirmation(BluezQt::DevicePtr device,
     m_devicePassKey = passkey;
     emit deviceChanged();
     emit showRequiesDialog();
+    emit showRequestDialog();
     showDialog();
 }
 

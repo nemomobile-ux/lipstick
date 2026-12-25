@@ -57,6 +57,7 @@ public:
 
 signals:
     void showRequiesDialog();
+    void showRequestDialog();
     void requestConfirmationAccept();
     void requestConfirmationReject();
     void transferError();
