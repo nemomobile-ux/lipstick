@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2021-2024 Chupligin Sergey <neochapay@gmail.com>
+ * Copyright (C) 2021-2026 Chupligin Sergey <neochapay@gmail.com>
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Library General Public
@@ -25,6 +25,7 @@
 #include <BluezQt/ObexTransfer>
 #include <BluezQt/PendingCall>
 #include <BluezQt/InitObexManagerJob>
+#include <BluezQt/Request>
 
 #include "lipstickglobal.h"
 
@@ -42,6 +43,11 @@ public:
 
     QDBusObjectPath objectPath() const override;
     void authorizePush(BluezQt::ObexTransferPtr transfer, BluezQt::ObexSessionPtr session, const BluezQt::Request<QString>& request) override;
+    void cancel() override;
+    void release() override;
+
+    Q_INVOKABLE void acceptTransfer();
+    Q_INVOKABLE void rejectTransfer();
 
     bool windowVisible() const;
     void setWindowVisible(bool visible);
@@ -67,6 +73,10 @@ private slots:
     void createWindow();
 
 private:
+    void showDialog();
+    void hideDialog();
+    void clearPendingRequest();
+
     HomeWindow *m_requestODialogWindow;
 
     BluezQt::ObexManager *m_obexManager;
@@ -75,6 +85,10 @@ private:
 
     QString m_deviceName;
     QString m_fileName;
+
+    BluezQt::Request<QString> m_pendingRequest;
+    BluezQt::ObexTransferPtr m_pendingTransfer;
+    bool m_requestPending;
 };
 
 #endif // BLUETOOTHOBEXAGENT_H

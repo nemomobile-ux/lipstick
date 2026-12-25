@@ -24,6 +24,7 @@
 #include "utilities/closeeventeater.h"
 
 #include <QDir>
+#include <QFile>
 #include <QScreen>
 #include <QDBusObjectPath>
 #include <QStandardPaths>
@@ -36,16 +37,26 @@
 BluetoothObexAgent::BluetoothObexAgent(QObject *parent)
     : BluezQt::ObexAgent(parent)
     , m_requestODialogWindow(nullptr)
+    , m_obexManager(nullptr)
+    , m_requestPending(false)
 {
     BluezQt::PendingCall* startCall = BluezQt::ObexManager::startService();
 
     connect(startCall, &BluezQt::PendingCall::finished, this, &BluetoothObexAgent::startServiceFinished);
+
+    connect(this, &BluetoothObexAgent::requestConfirmationAccept,
+            this, &BluetoothObexAgent::acceptTransfer);
+    connect(this, &BluetoothObexAgent::requestConfirmationReject,
+            this, &BluetoothObexAgent::rejectTransfer);
 
     QTimer::singleShot(0, this, SLOT(createWindow()));
 }
 
 BluetoothObexAgent::~BluetoothObexAgent()
 {
+    if (m_obexManager) {
+        m_obexManager->unregisterAgent(this);
+    }
     delete m_requestODialogWindow;
 }
 
@@ -56,46 +67,101 @@ QDBusObjectPath BluetoothObexAgent::objectPath() const
 
 void BluetoothObexAgent::authorizePush(BluezQt::ObexTransferPtr transfer, BluezQt::ObexSessionPtr session, const BluezQt::Request<QString> &request)
 {
+    if (m_requestPending) {
+        request.reject();
+        return;
+    }
+
+    m_requestPending = true;
+    m_pendingRequest = request;
+    m_pendingTransfer = transfer;
     m_fileName = transfer->name();
     m_deviceName = session->destination();
+    m_transferName = transfer->name();
+    m_temporaryPath.clear();
+
+    emit transferChanged();
     emit showRequiesDialog();
+    showDialog();
+}
 
-    connect(this, &BluetoothObexAgent::requestConfirmationReject, this, [=]() {
-        request.reject();
-    }, Qt::SingleShotConnection);
+void BluetoothObexAgent::acceptTransfer()
+{
+    if (!m_requestPending) {
+        return;
+    }
 
-    connect(this, &BluetoothObexAgent::requestConfirmationAccept, this, [=]() mutable {
-        QString cachePath = QStandardPaths::writableLocation(QStandardPaths::CacheLocation)+"/obexd";
-        QString transferName = transfer->name();
+    QString cachePath = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/obexd");
+    QString transferName = m_transferName;
 
-        if(!QDir(cachePath).exists()) {
-            QDir(cachePath).mkpath(cachePath);
-        }
+    if (!QDir(cachePath).exists()) {
+        QDir(cachePath).mkpath(cachePath);
+    }
 
-        QString temporaryPath = QDir(cachePath).filePath(transferName);
-        int number = 0;
+    QString temporaryPath = QDir(cachePath).filePath(transferName);
+    int number = 0;
 
-        while (QFile::exists(temporaryPath)) {
-            temporaryPath = cachePath + transferName + "_" + QString::number(number);
-            number++;
-        }
-        m_temporaryPath = temporaryPath;
-        m_transferName = transferName;
+    while (QFile::exists(temporaryPath)) {
+        temporaryPath = cachePath + QLatin1Char('/') + transferName + QStringLiteral("_") + QString::number(number);
+        number++;
+    }
+    m_temporaryPath = temporaryPath;
 
-        connect(transfer.data(), &BluezQt::ObexTransfer::statusChanged, this, &BluetoothObexAgent::obexDataTransferFinished);
+    if (m_pendingTransfer) {
+        connect(m_pendingTransfer.data(), &BluezQt::ObexTransfer::statusChanged,
+                this, &BluetoothObexAgent::obexDataTransferFinished);
+    }
 
-        request.accept(m_temporaryPath);
-    }, Qt::SingleShotConnection);
+    m_pendingRequest.accept(m_temporaryPath);
+    m_requestPending = false;
+    m_pendingRequest = BluezQt::Request<QString>();
+    hideDialog();
+}
+
+void BluetoothObexAgent::rejectTransfer()
+{
+    if (!m_requestPending) {
+        return;
+    }
+
+    m_pendingRequest.reject();
+    clearPendingRequest();
+    hideDialog();
+}
+
+void BluetoothObexAgent::cancel()
+{
+    qCDebug(lcLipstickBtAgentLog) << "BT: obex agent request canceled";
+    if (m_requestPending) {
+        clearPendingRequest();
+    }
+    hideDialog();
+}
+
+void BluetoothObexAgent::release()
+{
+    qCDebug(lcLipstickBtAgentLog) << "BT: obex agent released";
+    clearPendingRequest();
+    hideDialog();
+}
+
+void BluetoothObexAgent::clearPendingRequest()
+{
+    m_requestPending = false;
+    m_pendingRequest = BluezQt::Request<QString>();
+    m_pendingTransfer = BluezQt::ObexTransferPtr();
+    m_temporaryPath.clear();
+    m_transferName.clear();
 }
 
 void BluetoothObexAgent::startServiceFinished(BluezQt::PendingCall *call)
 {
-    if(call->error()) {
+    if (call->error()) {
         qCDebug(lcLipstickBtAgentLog) << Q_FUNC_INFO << call->errorText();
         return;
     }
 
-    m_obexManager = new BluezQt::ObexManager();
+    m_obexManager = new BluezQt::ObexManager(this);
     BluezQt::InitObexManagerJob* initObexManagerJob = m_obexManager->init();
 
     connect(initObexManagerJob, &BluezQt::InitObexManagerJob::result, this, &BluetoothObexAgent::obexManagerStartResult);
@@ -104,7 +170,7 @@ void BluetoothObexAgent::startServiceFinished(BluezQt::PendingCall *call)
 
 void BluetoothObexAgent::obexManagerStartResult(BluezQt::InitObexManagerJob *job)
 {
-    if(job->error()) {
+    if (job->error()) {
         qCDebug(lcLipstickBtAgentLog) << Q_FUNC_INFO << job->errorText();
         return;
     }
@@ -113,22 +179,35 @@ void BluetoothObexAgent::obexManagerStartResult(BluezQt::InitObexManagerJob *job
 
 void BluetoothObexAgent::obexDataTransferFinished(BluezQt::ObexTransfer::Status status)
 {
-    if(status == BluezQt::ObexTransfer::Complete) {
-        QString downloadsDir = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation) + "/bluetooth";
-        if(!QDir(downloadsDir).exists()) {
+    if (status == BluezQt::ObexTransfer::Complete) {
+        QString downloadsDir = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation) + QStringLiteral("/bluetooth");
+        if (!QDir(downloadsDir).exists()) {
             QDir().mkpath(downloadsDir);
         }
 
         QString resultPath = QDir(downloadsDir).absoluteFilePath(m_transferName);
         int number = 1;
         while (QFile::exists(resultPath)) {
-            resultPath = QDir(downloadsDir).absoluteFilePath(QStringLiteral("%1 (%2)").arg(m_transferName, number));
+            resultPath = QDir(downloadsDir).absoluteFilePath(QStringLiteral("%1 (%2)").arg(m_transferName, QString::number(number)));
             number++;
         }
 
-        QFile::rename(m_temporaryPath, resultPath);
-        emit transferFinished(resultPath);
-    }else if(status == BluezQt::ObexTransfer::Error) {
+        if (QFile::rename(m_temporaryPath, resultPath)) {
+            emit transferFinished(resultPath);
+        } else {
+            qCWarning(lcLipstickBtAgentLog) << "BT: failed to move received file to" << resultPath;
+            emit transferError();
+        }
+        m_pendingTransfer = BluezQt::ObexTransferPtr();
+        m_temporaryPath.clear();
+        m_transferName.clear();
+    } else if (status == BluezQt::ObexTransfer::Error) {
+        if (!m_temporaryPath.isEmpty() && QFile::exists(m_temporaryPath)) {
+            QFile::remove(m_temporaryPath);
+        }
+        m_pendingTransfer = BluezQt::ObexTransferPtr();
+        m_temporaryPath.clear();
+        m_transferName.clear();
         emit transferError();
     }
 }
@@ -140,8 +219,25 @@ void BluetoothObexAgent::createWindow()
     m_requestODialogWindow->setCategory(QLatin1String("notification"));
     m_requestODialogWindow->setWindowTitle(tr("Bluetooth file transfer"));
     m_requestODialogWindow->setContextProperty("initialSize", QGuiApplication::primaryScreen()->size());
+    m_requestODialogWindow->setContextProperty("bluetoothObexAgent", this);
     m_requestODialogWindow->setSource(QmlPath::to("bluetooth/RequestObexDialog.qml"));
     m_requestODialogWindow->installEventFilter(new CloseEventEater(this));
+}
+
+void BluetoothObexAgent::showDialog()
+{
+    if (m_requestODialogWindow && !m_requestODialogWindow->isVisible()) {
+        m_requestODialogWindow->show();
+        emit windowVisibleChanged();
+    }
+}
+
+void BluetoothObexAgent::hideDialog()
+{
+    if (m_requestODialogWindow && m_requestODialogWindow->isVisible()) {
+        m_requestODialogWindow->hide();
+        emit windowVisibleChanged();
+    }
 }
 
 bool BluetoothObexAgent::windowVisible() const
@@ -151,14 +247,14 @@ bool BluetoothObexAgent::windowVisible() const
 
 void BluetoothObexAgent::setWindowVisible(bool visible)
 {
-    if(visible) {
-        if(m_requestODialogWindow && !m_requestODialogWindow->isVisible()) {
-            m_requestODialogWindow->show();
-            emit windowVisibleChanged();
+    if (visible) {
+        showDialog();
+    } else {
+        if (m_requestPending) {
+            rejectTransfer();
+        } else {
+            hideDialog();
         }
-    } else if(m_requestODialogWindow != 0 && m_requestODialogWindow->isVisible()) {
-        m_requestODialogWindow->hide();
-        emit windowVisibleChanged();
     }
 }
 
