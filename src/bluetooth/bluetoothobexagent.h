@@ -76,12 +76,13 @@ signals:
     void transferChanged();
     void transferProgressChanged();
 
+public slots:
+    void createWindow();
+
 private slots:
     void startServiceFinished(BluezQt::PendingCall *call);
     void obexManagerStartResult(BluezQt::InitObexManagerJob *job);
     void obexDataTransferFinished(BluezQt::ObexTransfer::Status status);
-
-    void createWindow();
 
 private:
     void showDialog();
