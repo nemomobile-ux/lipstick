@@ -61,6 +61,8 @@ public:
     Q_INVOKABLE void pair(const QString &btMacAddress);
     Q_INVOKABLE void unPair(const QString &btMacAddress);
     Q_INVOKABLE void connectDevice(const QString &btMacAddress);
+    Q_INVOKABLE void disconnectDevice(const QString &btMacAddress);
+    Q_INVOKABLE void cancelPairing(const QString &btMacAddress);
 
     Q_INVOKABLE void acceptRequest();
     Q_INVOKABLE void rejectRequest();

@@ -231,6 +231,34 @@ void BluetoothAgent::connectDevice(const QString &btMacAddress)
     m_device->connectToDevice();
 }
 
+void BluetoothAgent::disconnectDevice(const QString &btMacAddress)
+{
+    BluezQt::DevicePtr device = m_manager->deviceForAddress(btMacAddress);
+    if (!device) {
+        qCWarning(lcLipstickBtAgentLog) << "BT: Device not found";
+        return;
+    }
+
+    device->disconnectFromDevice();
+}
+
+void BluetoothAgent::cancelPairing(const QString &btMacAddress)
+{
+    BluezQt::DevicePtr device = m_manager->deviceForAddress(btMacAddress);
+    if (!device) {
+        qCWarning(lcLipstickBtAgentLog) << "BT: Device not found";
+        return;
+    }
+
+    BluezQt::PendingCall *call = device->cancelPairing();
+    connect(call, &BluezQt::PendingCall::finished, this, [this](BluezQt::PendingCall *pendingCall) {
+        if (pendingCall->error()) {
+            qCWarning(lcLipstickBtAgentLog) << "BT: cancelPairing failed" << pendingCall->errorText();
+            emit error(pendingCall->errorText());
+        }
+    });
+}
+
 void BluetoothAgent::pairFinished(BluezQt::PendingCall *call)
 {
     if (call->error()) {
