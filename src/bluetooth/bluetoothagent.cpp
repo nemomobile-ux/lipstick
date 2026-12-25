@@ -299,17 +299,29 @@ void BluetoothAgent::requestConfirmation(BluezQt::DevicePtr device,
 void BluetoothAgent::requestAuthorization(BluezQt::DevicePtr device,
                                           const BluezQt::Request<> &request)
 {
-    Q_UNUSED(device)
-    request.accept();
+    if (device && (device->isTrusted() || device->isPaired())) {
+        request.accept();
+        return;
+    }
+
+    qCWarning(lcLipstickBtAgentLog) << "BT: rejecting authorization for untrusted device"
+                                    << (device ? device->address() : QString());
+    request.reject();
 }
 
 void BluetoothAgent::authorizeService(BluezQt::DevicePtr device,
                                       const QString &uuid,
                                       const BluezQt::Request<> &request)
 {
-    Q_UNUSED(device)
-    Q_UNUSED(uuid)
-    request.accept();
+    if (device && (device->isTrusted() || device->isPaired())) {
+        request.accept();
+        return;
+    }
+
+    qCWarning(lcLipstickBtAgentLog) << "BT: rejecting service authorization for untrusted device"
+                                    << (device ? device->address() : QString())
+                                    << "service" << uuid;
+    request.reject();
 }
 
 void BluetoothAgent::cancel()
