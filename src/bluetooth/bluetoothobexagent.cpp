@@ -33,11 +33,13 @@
 
 #include <BluezQt/ObexManager>
 #include <BluezQt/ObexSession>
+#include <BluezQt/Device>
 
 BluetoothObexAgent::BluetoothObexAgent(QObject *parent)
     : BluezQt::ObexAgent(parent)
     , m_requestODialogWindow(nullptr)
     , m_obexManager(nullptr)
+    , m_manager(nullptr)
     , m_transferStatus(QStringLiteral("idle"))
     , m_bytesTransferred(0)
     , m_bytesTotal(0)
@@ -46,6 +48,15 @@ BluetoothObexAgent::BluetoothObexAgent(QObject *parent)
     BluezQt::PendingCall* startCall = BluezQt::ObexManager::startService();
 
     connect(startCall, &BluezQt::PendingCall::finished, this, &BluetoothObexAgent::startServiceFinished);
+
+    m_manager = new BluezQt::Manager(this);
+    BluezQt::InitManagerJob *managerJob = m_manager->init();
+    connect(managerJob, &BluezQt::InitManagerJob::result, this, [this](BluezQt::InitManagerJob *job) {
+        if (job->error()) {
+            qCDebug(lcLipstickBtAgentLog) << "BT: obex bluetooth manager init failed:" << job->errorText();
+        }
+    });
+    managerJob->start();
 
     connect(this, &BluetoothObexAgent::requestConfirmationAccept,
             this, &BluetoothObexAgent::acceptTransfer);
@@ -80,6 +91,12 @@ void BluetoothObexAgent::authorizePush(BluezQt::ObexTransferPtr transfer, BluezQ
     m_pendingTransfer = transfer;
     m_fileName = transfer->name();
     m_deviceName = session->destination();
+    if (m_manager) {
+        BluezQt::DevicePtr device = m_manager->deviceForAddress(session->destination());
+        if (device && !device->name().isEmpty()) {
+            m_deviceName = device->name();
+        }
+    }
     m_transferName = transfer->name();
     m_temporaryPath.clear();
     m_transferStatus = QStringLiteral("pending");

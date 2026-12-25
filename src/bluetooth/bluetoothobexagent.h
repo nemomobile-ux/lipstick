@@ -26,6 +26,8 @@
 #include <BluezQt/PendingCall>
 #include <BluezQt/InitObexManagerJob>
 #include <BluezQt/Request>
+#include <BluezQt/InitManagerJob>
+#include <BluezQt/Manager>
 
 #include "lipstickglobal.h"
 
@@ -92,6 +94,7 @@ private:
     HomeWindow *m_requestODialogWindow;
 
     BluezQt::ObexManager *m_obexManager;
+    BluezQt::Manager *m_manager;
     QString m_temporaryPath;
     QString m_transferName;
 
