@@ -30,14 +30,21 @@
 
 #include "lipstickglobal.h"
 
+class HomeWindow;
+
 class LIPSTICK_EXPORT BluetoothAgent : public BluezQt::Agent
 {
     Q_OBJECT
     Q_PROPERTY(bool connected READ connected NOTIFY connectedChanged)
     Q_PROPERTY(bool available READ available NOTIFY availableChanged)
+    Q_PROPERTY(bool windowVisible READ windowVisible WRITE setWindowVisible NOTIFY windowVisibleChanged)
+    Q_PROPERTY(QString deviceAddress READ deviceAddress NOTIFY deviceChanged)
+    Q_PROPERTY(QString deviceName READ deviceName NOTIFY deviceChanged)
+    Q_PROPERTY(QString devicePassKey READ devicePassKey NOTIFY deviceChanged)
 
 public:
     BluetoothAgent(QObject *parent = Q_NULLPTR);
+    virtual ~BluetoothAgent();
     QDBusObjectPath objectPath() const override;
     Capability capability() const override;
 
@@ -48,20 +55,38 @@ public:
     void requestConfirmation(BluezQt::DevicePtr device, const QString &passkey, const BluezQt::Request<> &request) override;
     void requestAuthorization(BluezQt::DevicePtr device, const BluezQt::Request<> &request) override;
     void authorizeService(BluezQt::DevicePtr device, const QString &uuid, const BluezQt::Request<> &request) override;
+    void cancel() override;
+    void release() override;
 
     Q_INVOKABLE void pair(const QString &btMacAddress);
     Q_INVOKABLE void unPair(const QString &btMacAddress);
     Q_INVOKABLE void connectDevice(const QString &btMacAddress);
+    Q_INVOKABLE void disconnectDevice(const QString &btMacAddress);
+    Q_INVOKABLE void cancelPairing(const QString &btMacAddress);
+
+    Q_INVOKABLE void acceptRequest();
+    Q_INVOKABLE void rejectRequest();
+    Q_INVOKABLE void providePinCode(const QString &pinCode);
+    Q_INVOKABLE void providePasskey(quint32 passkey);
 
     bool connected();
     bool available();
 
+    bool windowVisible() const;
+    void setWindowVisible(bool visible);
+
+    QString deviceAddress() const;
+    QString devicePassKey() const;
+    QString deviceName() const;
+
 public slots:
     void registerAgent();
+    void createWindow();
 
 signals:
     void adapterAdded(const BluezQt::AdapterPtr adapter);
-    void showRequestDialog(const QString btMacAddres, const QString name, const QString code);
+    void showRequiesDialog();
+    void showRequestDialog();
     void connectedChanged();
     void availableChanged();
     void error(QString errorString);
@@ -69,8 +94,19 @@ signals:
     void showPasskey(QString passkey, QString entered);
     void requestConfirmationAccept();
     void requestConfirmationReject();
+    void windowVisibleChanged();
+    void deviceChanged();
 
 private:
+    enum class PendingRequest {
+        None,
+        Confirmation,
+        PinCode,
+        Passkey,
+        Authorization,
+        AuthorizeService
+    };
+
     void initManagerJobResult(BluezQt::InitManagerJob *job);
     void registerAgentFinished(BluezQt::PendingCall *call);
     void requestDefaultAgentFinished(BluezQt::PendingCall *call);
@@ -80,6 +116,10 @@ private:
     void updateConnectedStatus();
 
     void calcAvailable(BluezQt::AdapterPtr adapter);
+    void setCurrentDevice(BluezQt::DevicePtr device);
+    void showDialog();
+    void hideDialog();
+    void clearPendingRequest();
 
     BluezQt::DevicePtr m_device;
     BluezQt::Manager *m_manager;
@@ -87,6 +127,18 @@ private:
     bool m_connected;
     bool m_available;
     bool m_registerAgent;
+
+    HomeWindow *m_requestDialogWindow;
+    QString m_deviceAddress;
+    QString m_devicePassKey;
+    QString m_deviceName;
+
+    PendingRequest m_pendingRequest;
+    BluezQt::Request<> m_confirmationRequest;
+    BluezQt::Request<> m_authorizationRequest;
+    BluezQt::Request<> m_authorizeServiceRequest;
+    BluezQt::Request<QString> m_pinCodeRequest;
+    BluezQt::Request<quint32> m_passkeyRequest;
 };
 
 #endif // BLUETOOTHAGENT_H

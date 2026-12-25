@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2021 Chupligin Sergey <neochapay@gmail.com>
+ * Copyright (C) 2021-2026 Chupligin Sergey <neochapay@gmail.com>
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Library General Public
@@ -25,11 +25,22 @@
 #include <BluezQt/ObexTransfer>
 #include <BluezQt/PendingCall>
 #include <BluezQt/InitObexManagerJob>
+#include <BluezQt/Request>
+#include <BluezQt/InitManagerJob>
+#include <BluezQt/Manager>
 
 #include "lipstickglobal.h"
 
+class HomeWindow;
+
 class LIPSTICK_EXPORT BluetoothObexAgent : public BluezQt::ObexAgent {
     Q_OBJECT
+    Q_PROPERTY(bool windowVisible READ windowVisible WRITE setWindowVisible NOTIFY windowVisibleChanged)
+    Q_PROPERTY(QString deviceName READ deviceName NOTIFY transferChanged)
+    Q_PROPERTY(QString fileName READ fileName NOTIFY transferChanged)
+    Q_PROPERTY(QString transferStatus READ transferStatus NOTIFY transferProgressChanged)
+    Q_PROPERTY(quint64 bytesTransferred READ bytesTransferred NOTIFY transferProgressChanged)
+    Q_PROPERTY(quint64 bytesTotal READ bytesTotal NOTIFY transferProgressChanged)
 
 public:
     explicit BluetoothObexAgent(QObject* parent = nullptr);
@@ -37,13 +48,36 @@ public:
 
     QDBusObjectPath objectPath() const override;
     void authorizePush(BluezQt::ObexTransferPtr transfer, BluezQt::ObexSessionPtr session, const BluezQt::Request<QString>& request) override;
+    void cancel() override;
+    void release() override;
+
+    Q_INVOKABLE void acceptTransfer();
+    Q_INVOKABLE void rejectTransfer();
+    Q_INVOKABLE void cancelActiveTransfer();
+
+    bool windowVisible() const;
+    void setWindowVisible(bool visible);
+
+    QString deviceName() const;
+    QString fileName() const;
+    QString transferStatus() const;
+    quint64 bytesTransferred() const;
+    quint64 bytesTotal() const;
 
 signals:
-    void showRequiesDialog(const QString deviceName, const QString fileName);
+    void showRequiesDialog();
+    void showRequestDialog();
     void requestConfirmationAccept();
     void requestConfirmationReject();
     void transferError();
     void transferFinished(QString resultPath);
+
+    void windowVisibleChanged();
+    void transferChanged();
+    void transferProgressChanged();
+
+public slots:
+    void createWindow();
 
 private slots:
     void startServiceFinished(BluezQt::PendingCall *call);
@@ -51,10 +85,29 @@ private slots:
     void obexDataTransferFinished(BluezQt::ObexTransfer::Status status);
 
 private:
+    void showDialog();
+    void hideDialog();
+    void clearPendingRequest();
+    void updateTransferProgress();
+    void cleanupTemporaryFile();
+    QString statusToString(BluezQt::ObexTransfer::Status status) const;
+
+    HomeWindow *m_requestODialogWindow;
+
     BluezQt::ObexManager *m_obexManager;
+    BluezQt::Manager *m_manager;
     QString m_temporaryPath;
     QString m_transferName;
 
+    QString m_deviceName;
+    QString m_fileName;
+    QString m_transferStatus;
+    quint64 m_bytesTransferred;
+    quint64 m_bytesTotal;
+
+    BluezQt::Request<QString> m_pendingRequest;
+    BluezQt::ObexTransferPtr m_pendingTransfer;
+    bool m_requestPending;
 };
 
 #endif // BLUETOOTHOBEXAGENT_H
