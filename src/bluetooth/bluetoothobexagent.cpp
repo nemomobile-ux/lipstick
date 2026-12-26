@@ -21,11 +21,13 @@
 #include "homewindow.h"
 #include "lipstickqmlpath.h"
 #include "logging.h"
+#include "notifications/lipsticknotification.h"
 #include "notifications/notificationmanager.h"
 #include "utilities/closeeventeater.h"
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QScreen>
 #include <QDBusObjectPath>
 #include <QStandardPaths>
@@ -45,6 +47,7 @@ BluetoothObexAgent::BluetoothObexAgent(QObject *parent)
     , m_bytesTransferred(0)
     , m_bytesTotal(0)
     , m_requestPending(false)
+    , m_progressNotificationId(0)
 {
     BluezQt::PendingCall* startCall = BluezQt::ObexManager::startService();
 
@@ -147,6 +150,7 @@ void BluetoothObexAgent::acceptTransfer()
     m_pendingRequest.accept(m_temporaryPath);
     m_requestPending = false;
     m_pendingRequest = BluezQt::Request<QString>();
+    updateProgressNotification();
     hideDialog();
 }
 
@@ -179,6 +183,7 @@ void BluetoothObexAgent::release()
 
 void BluetoothObexAgent::clearPendingRequest()
 {
+    closeProgressNotification();
     m_requestPending = false;
     m_pendingRequest = BluezQt::Request<QString>();
     m_pendingTransfer = BluezQt::ObexTransferPtr();
@@ -234,7 +239,42 @@ void BluetoothObexAgent::updateTransferProgress()
     m_bytesTransferred = m_pendingTransfer->transferred();
     m_bytesTotal = m_pendingTransfer->size();
     m_transferStatus = statusToString(m_pendingTransfer->status());
+    updateProgressNotification();
     emit transferProgressChanged();
+}
+
+void BluetoothObexAgent::updateProgressNotification()
+{
+    NotificationManager *nm = NotificationManager::instance();
+    if (!nm || m_transferName.isEmpty()) {
+        return;
+    }
+
+    QVariantHash hints;
+    hints.insert(LipstickNotification::HINT_PROGRESS,
+        m_bytesTotal > 0 ? qBound<qreal>(0.0, qreal(m_bytesTransferred) / qreal(m_bytesTotal), 1.0) : -1.0);
+    hints.insert(LipstickNotification::HINT_RESIDENT, true);
+
+    m_progressNotificationId = nm->Notify(QStringLiteral("Bluetooth file transfer"),
+        m_progressNotificationId,
+        QStringLiteral("icon-system-bluetooth"),
+        tr("%1 from %2").arg(m_transferName, m_deviceName),
+        tr("Receiving file"),
+        QStringList(),
+        hints,
+        0);
+}
+
+void BluetoothObexAgent::closeProgressNotification()
+{
+    if (m_progressNotificationId == 0) {
+        return;
+    }
+
+    if (NotificationManager *nm = NotificationManager::instance()) {
+        nm->CloseNotification(m_progressNotificationId);
+    }
+    m_progressNotificationId = 0;
 }
 
 void BluetoothObexAgent::cleanupTemporaryFile()
@@ -264,11 +304,28 @@ QString BluetoothObexAgent::statusToString(BluezQt::ObexTransfer::Status status)
 
 void BluetoothObexAgent::obexDataTransferFinished(BluezQt::ObexTransfer::Status status)
 {
+    if (m_transferName.isEmpty() && m_temporaryPath.isEmpty()) {
+        return;
+    }
+
+    qCWarning(lcLipstickBtAgentLog) << "BT: obex transfer status changed to" << statusToString(status)
+                                    << "name" << m_transferName << "temp" << m_temporaryPath
+                                    << "bytes" << (m_pendingTransfer ? m_pendingTransfer->transferred() : 0)
+                                    << "/" << (m_pendingTransfer ? m_pendingTransfer->size() : 0);
+
     if (m_pendingTransfer) {
         m_bytesTransferred = m_pendingTransfer->transferred();
         m_bytesTotal = m_pendingTransfer->size();
     }
     m_transferStatus = statusToString(status);
+
+    if (status != BluezQt::ObexTransfer::Complete && status != BluezQt::ObexTransfer::Error) {
+        updateProgressNotification();
+        emit transferProgressChanged();
+        return;
+    }
+
+    closeProgressNotification();
     emit transferProgressChanged();
 
     if (status == BluezQt::ObexTransfer::Complete) {
@@ -287,7 +344,7 @@ void BluetoothObexAgent::obexDataTransferFinished(BluezQt::ObexTransfer::Status 
         if (QFile::rename(m_temporaryPath, resultPath)) {
             emit transferFinished(resultPath);
             if (NotificationManager *nm = NotificationManager::instance()) {
-                nm->Notify(QStringLiteral("bluetooth"),
+                nm->Notify(QStringLiteral("Bluetooth file transfer"),
                            0,
                            QStringLiteral("icon-system-bluetooth"),
                            tr("File received"),
@@ -301,7 +358,7 @@ void BluetoothObexAgent::obexDataTransferFinished(BluezQt::ObexTransfer::Status 
             cleanupTemporaryFile();
             emit transferError();
             if (NotificationManager *nm = NotificationManager::instance()) {
-                nm->Notify(QStringLiteral("bluetooth"),
+                nm->Notify(QStringLiteral("Bluetooth file transfer"),
                            0,
                            QStringLiteral("icon-system-bluetooth"),
                            tr("File transfer failed"),
@@ -315,6 +372,45 @@ void BluetoothObexAgent::obexDataTransferFinished(BluezQt::ObexTransfer::Status 
         m_temporaryPath.clear();
         m_transferName.clear();
     } else if (status == BluezQt::ObexTransfer::Error) {
+        const bool transferLooksComplete = m_bytesTotal > 0
+            && m_bytesTransferred >= m_bytesTotal
+            && !m_temporaryPath.isEmpty()
+            && QFile::exists(m_temporaryPath)
+            && QFileInfo(m_temporaryPath).size() == static_cast<qint64>(m_bytesTotal);
+
+        if (transferLooksComplete) {
+            qCWarning(lcLipstickBtAgentLog) << "BT: obex transfer reported error after complete payload, saving file";
+            QString downloadsDir = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation) + QStringLiteral("/bluetooth");
+            if (!QDir(downloadsDir).exists()) {
+                QDir().mkpath(downloadsDir);
+            }
+
+            QString resultPath = QDir(downloadsDir).absoluteFilePath(m_transferName);
+            int number = 1;
+            while (QFile::exists(resultPath)) {
+                resultPath = QDir(downloadsDir).absoluteFilePath(QStringLiteral("%1 (%2)").arg(m_transferName, QString::number(number)));
+                number++;
+            }
+
+            if (QFile::rename(m_temporaryPath, resultPath)) {
+                emit transferFinished(resultPath);
+                if (NotificationManager *nm = NotificationManager::instance()) {
+                    nm->Notify(QStringLiteral("Bluetooth file transfer"),
+                               0,
+                               QStringLiteral("icon-system-bluetooth"),
+                               tr("File received"),
+                               tr("%1 was received from %2").arg(m_transferName, m_deviceName),
+                               QStringList(),
+                               QVariantHash(),
+                               -1);
+                }
+                m_pendingTransfer = BluezQt::ObexTransferPtr();
+                m_temporaryPath.clear();
+                m_transferName.clear();
+                return;
+            }
+        }
+
         cleanupTemporaryFile();
         const QString failedName = m_transferName;
         const QString failedDevice = m_deviceName;
@@ -323,7 +419,7 @@ void BluetoothObexAgent::obexDataTransferFinished(BluezQt::ObexTransfer::Status 
         m_transferName.clear();
         emit transferError();
         if (NotificationManager *nm = NotificationManager::instance()) {
-            nm->Notify(QStringLiteral("bluetooth"),
+            nm->Notify(QStringLiteral("Bluetooth file transfer"),
                        0,
                        QStringLiteral("icon-system-bluetooth"),
                        tr("File transfer failed"),

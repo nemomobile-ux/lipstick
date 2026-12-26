@@ -89,6 +89,8 @@ private:
     void hideDialog();
     void clearPendingRequest();
     void updateTransferProgress();
+    void updateProgressNotification();
+    void closeProgressNotification();
     void cleanupTemporaryFile();
     QString statusToString(BluezQt::ObexTransfer::Status status) const;
 
@@ -108,6 +110,7 @@ private:
     BluezQt::Request<QString> m_pendingRequest;
     BluezQt::ObexTransferPtr m_pendingTransfer;
     bool m_requestPending;
+    uint m_progressNotificationId;
 };
 
 #endif // BLUETOOTHOBEXAGENT_H
