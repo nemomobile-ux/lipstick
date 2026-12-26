@@ -146,4 +146,6 @@ private:
     friend class Ut_LauncherModel;
 };
 
+#include "launcheritem.h"
+
 #endif // LAUNCHERMODEL_H

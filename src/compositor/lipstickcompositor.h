@@ -26,6 +26,7 @@
 #include <QWaylandQtWindowManager>
 #include <QQmlComponent>
 #include <QWaylandClient>
+#include <QWaylandSurface>
 #include <QPointer>
 #include <QTimer>
 #include <MDConfItem>
