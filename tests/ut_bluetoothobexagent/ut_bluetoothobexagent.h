@@ -23,6 +23,7 @@ private slots:
     void testTransferProgress();
     void testTransferErrorCleansUp();
     void testWindowVisibleRejectsPendingRequest();
+    void testProgressNotification();
 };
 
 #endif

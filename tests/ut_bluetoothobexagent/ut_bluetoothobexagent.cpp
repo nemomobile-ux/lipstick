@@ -8,21 +8,9 @@
 #include "bluezqt/obextransfer.h"
 #include "bluezqt/obexsession.h"
 #include "bluezqt/request.h"
-#include "notifications/notificationmanager.h"
+#include "notificationmanager_stub.h"
 
 #include "ut_bluetoothobexagent.h"
-
-static NotificationManager *g_notificationManagerInstance = nullptr;
-NotificationManager *NotificationManager::instance(bool)
-{
-    return g_notificationManagerInstance;
-}
-
-uint NotificationManager::Notify(const QString &, uint, const QString &, const QString &,
-                                 const QString &, const QStringList &, const QVariantHash &, int)
-{
-    return 0;
-}
 
 static BluezQt::ObexTransferPtr makeTransfer(const QString &name, quint64 size = 1024)
 {
@@ -45,6 +33,7 @@ void Ut_BluetoothObexAgent::init()
     QDir().mkpath(QStringLiteral("/tmp/lipstick-obex-test/downloads"));
     qputenv("XDG_CACHE_HOME", "/tmp/lipstick-obex-test/cache");
     qputenv("XDG_DOWNLOAD_DIR", "/tmp/lipstick-obex-test/downloads");
+    gNotificationManagerStub->stubReset();
 }
 
 void Ut_BluetoothObexAgent::cleanup()
@@ -257,6 +246,41 @@ void Ut_BluetoothObexAgent::testWindowVisibleRejectsPendingRequest()
 
     QVERIFY(state->rejected);
     QVERIFY(!agent.windowVisible());
+}
+
+void Ut_BluetoothObexAgent::testProgressNotification()
+{
+    gNotificationManagerStub->stubSetReturnValue("Notify", uint(42));
+    BluetoothObexAgent agent;
+    agent.createWindow();
+
+    QSharedPointer<BluezQt::RequestState> state = QSharedPointer<BluezQt::RequestState>::create();
+    BluezQt::Request<QString> request(state);
+    BluezQt::ObexTransferPtr transfer = makeTransfer(QStringLiteral("photo.jpg"), 1000);
+
+    agent.authorizePush(transfer, makeSession(QStringLiteral("AA:BB:CC:DD:EE:FF")), request);
+    QCOMPARE(gNotificationManagerStub->stubCallCount("Notify"), 0);
+
+    agent.acceptTransfer();
+    QCOMPARE(gNotificationManagerStub->stubCallCount("Notify"), 1);
+    QVariantHash hints = gNotificationManagerStub->stubLastCallTo("Notify").parameter<QVariantHash>(6);
+    QCOMPARE(hints.value(LipstickNotification::HINT_PROGRESS).toReal(), 0.0);
+    QVERIFY(hints.value(LipstickNotification::HINT_RESIDENT).toBool());
+
+    transfer->setTransferred(500);
+    QCOMPARE(gNotificationManagerStub->stubCallCount("Notify"), 2);
+    QCOMPARE(gNotificationManagerStub->stubLastCallTo("Notify").parameter<uint>(1), uint(42));
+    hints = gNotificationManagerStub->stubLastCallTo("Notify").parameter<QVariantHash>(6);
+    QCOMPARE(hints.value(LipstickNotification::HINT_PROGRESS).toReal(), 0.5);
+
+    QFile file(state->stringValue);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.close();
+    transfer->setStatus(BluezQt::ObexTransfer::Complete);
+
+    QCOMPARE(gNotificationManagerStub->stubCallCount("CloseNotification"), 1);
+    QCOMPARE(gNotificationManagerStub->stubLastCallTo("CloseNotification").parameter<uint>(0), uint(42));
+    QCOMPARE(gNotificationManagerStub->stubLastCallTo("Notify").parameter<QString>(3), QStringLiteral("File received"));
 }
 
 QTEST_MAIN(Ut_BluetoothObexAgent)
