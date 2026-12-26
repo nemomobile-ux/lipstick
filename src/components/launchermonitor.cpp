@@ -23,6 +23,7 @@
 
 #include <QDir>
 #include <QDebug>
+#include <QSet>
 
 /**
  * Timeout (in milliseconds) to hold back sending updates, so that we can
@@ -113,14 +114,40 @@ void LauncherMonitor::setIconDirectories(const QStringList &dirs)
     setDirectories(dirs, &m_iconFilesPaths);
 }
 
+static QStringList normalizedDirs(const QStringList &dirs)
+{
+    QStringList result;
+    result.reserve(dirs.size());
+    for (const QString &dir : dirs) {
+        QString normalized = dir;
+        if (!normalized.endsWith(QLatin1Char('/'))) {
+            normalized.append(QLatin1Char('/'));
+        }
+        if (!result.contains(normalized)) {
+            result.append(normalized);
+        }
+    }
+    return result;
+}
+
 void LauncherMonitor::setDirectories(const QStringList &newDirs, QStringList *targetDirs)
 {
+    const QStringList normalizedNewDirs = normalizedDirs(newDirs);
+    if (normalizedDirs(*targetDirs) == normalizedNewDirs) {
+        *targetDirs = normalizedNewDirs;
+        return;
+    }
+
+    static QSet<QString> warnedMissingDirs;
     QStringList newPaths;
-    QStringList::ConstIterator it = newDirs.begin();
-    while (it != newDirs.end()) {
+    QStringList::ConstIterator it = normalizedNewDirs.begin();
+    while (it != normalizedNewDirs.end()) {
         if (!targetDirs->contains(*it)) {
             if (!QDir(*it).exists()) {
-                qWarning() << "LauncherMonitor skipping non-existing directory" << *it;
+                if (!warnedMissingDirs.contains(*it)) {
+                    warnedMissingDirs.insert(*it);
+                    qWarning() << "LauncherMonitor skipping non-existing directory" << *it;
+                }
             } else {
                 newPaths << *it;
             }
@@ -134,7 +161,7 @@ void LauncherMonitor::setDirectories(const QStringList &newDirs, QStringList *ta
         m_watcher.removePaths(*targetDirs);
     }
 
-    *targetDirs = newDirs;
+    *targetDirs = normalizedNewDirs;
     m_watcher.addPaths(newPaths);
     foreach (QString path, newPaths)
         onDirectoryChanged(path);

@@ -37,9 +37,9 @@ static const QStringList LAUNCHER_ICONS_PATH = {
     "/usr/share/icons/hicolor/86x86/apps/",
     "/usr/share/icons/hicolor/128x128/apps/",
     "/usr/share/icons/hicolor/256x256/apps/",
-    "/var/lib/flatpak/exports/share/icons/hicolor/86x86/apps",
-    "/var/lib/flatpak/exports/share/icons/hicolor/128x128/apps",
-    "/var/lib/flatpak/exports/share/icons/hicolor/512x512/apps"
+    "/var/lib/flatpak/exports/share/icons/hicolor/86x86/apps/",
+    "/var/lib/flatpak/exports/share/icons/hicolor/128x128/apps/",
+    "/var/lib/flatpak/exports/share/icons/hicolor/512x512/apps/"
 };
 
 // Time in millseconds to wait before removing temporary launchers
@@ -119,6 +119,17 @@ LauncherModel::LauncherModel(InitializationMode, QObject *parent) :
 {
 }
 
+static QStringList suffixDirectories(const QStringList &directories)
+{
+    QStringList copy = directories;
+    for (int i = 0; i < directories.count(); ++i) {
+        if (!directories.at(i).endsWith(QLatin1Char('/'))) {
+            copy.replace(i, directories.at(i) + QLatin1Char('/'));
+        }
+    }
+    return copy;
+}
+
 void LauncherModel::initialize()
 {
     if (m_initialized)
@@ -127,8 +138,10 @@ void LauncherModel::initialize()
 
     _launcherDBus()->registerModel(this);
 
+    m_directories = suffixDirectories(m_directories);
+    m_iconDirectories = suffixDirectories(m_iconDirectories);
     QStringList iconDirectories = m_iconDirectories;
-    for ( const auto& lip : LAUNCHER_ICONS_PATH  ){
+    for (const auto &lip : LAUNCHER_ICONS_PATH) {
         if (!iconDirectories.contains(lip)) {
             iconDirectories << lip;
         }
@@ -379,17 +392,6 @@ void LauncherModel::reorderItems()
 QStringList LauncherModel::directories() const
 {
     return m_directories;
-}
-
-static QStringList suffixDirectories(const QStringList &directories)
-{
-    QStringList copy = directories;
-    for (int i = 0; i < directories.count(); ++i) {
-        if (!directories.at(i).endsWith(QLatin1Char('/'))) {
-            copy.replace(i, directories.at(i) + QLatin1Char('/'));
-        }
-    }
-    return copy;
 }
 
 void LauncherModel::setDirectories(QStringList newDirectories)
