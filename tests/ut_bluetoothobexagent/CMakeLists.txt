@@ -6,6 +6,8 @@ set(SRC
     ${CMAKE_SOURCE_DIR}/src/bluetooth/bluetoothobexagent.cpp
     ${CMAKE_SOURCE_DIR}/src/utilities/closeeventeater.cpp
     ${CMAKE_SOURCE_DIR}/src/logging.cpp
+    ${CMAKE_SOURCE_DIR}/src/notifications/lipsticknotification.cpp
+    ${CMAKE_SOURCE_DIR}/src/notifications/notificationmanager.h
     ${CMAKE_SOURCE_DIR}/tests/stubs/homewindow.cpp
     ${CMAKE_SOURCE_DIR}/src/homewindow.h
     ${CMAKE_SOURCE_DIR}/tests/stubs/stubbase.cpp
