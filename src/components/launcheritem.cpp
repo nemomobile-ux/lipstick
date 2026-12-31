@@ -630,7 +630,7 @@ QStringList expandExecFieldCodes(const QString &exec, const QString &icon, const
         }
         if (!out.isEmpty() || (!token.isEmpty() && !token.contains(QLatin1Char('%'))))
             expanded.append(out);
-        else if (out.isEmpty() && token.contains(QStringLiteral("%F")) || token.contains(QStringLiteral("%U"))) {
+        else if (out.isEmpty() && (token.contains(QStringLiteral("%F")) || token.contains(QStringLiteral("%U")))) {
             // list codes may have produced no out token
         }
     }
