@@ -60,6 +60,7 @@ class LIPSTICK_EXPORT LauncherItem : public QObject
     Q_PROPERTY(QString packageName READ packageName WRITE setPackageName NOTIFY packageNameChanged)
     Q_PROPERTY(int updatingProgress READ updatingProgress WRITE setUpdatingProgress NOTIFY updatingProgressChanged)
     Q_PROPERTY(bool isBlacklisted READ isBlacklisted WRITE setIsBlacklisted NOTIFY isBlacklistedChanged)
+    Q_PROPERTY(bool isSandboxed READ isSandboxed NOTIFY itemChanged)
 
 public slots:
     void setIsLaunching(bool isLaunching = false);
@@ -114,6 +115,8 @@ public:
     bool isBlacklisted() const;
     void setIsBlacklisted(bool isBlacklisted);
 
+    bool isSandboxed() const;
+
     void setCustomTitle(QString customTitle);
 
     Q_INVOKABLE QString readValue(const QString &key) const;
@@ -134,6 +137,9 @@ signals:
 protected:
     void timerEvent(QTimerEvent *event);
 
+private slots:
+    void sandboxingInfoChanged(const QString &appname);
+
 private:
     QSharedPointer<MDesktopEntry> m_desktopEntry;
     QBasicTimer m_launchingTimeout;
@@ -153,6 +159,13 @@ private:
     int m_serial;
     bool m_isBlacklisted;
     bool m_mimeTypesPopulated;
+    bool m_sandboxingInfoFetched;
+    bool m_sandboxed;
+
+    void initializeSandboxingInfo();
+    void fetchSandboxingInfo();
+    QString sandboxingName() const;
+    void launchSandboxedApplication(const QStringList &arguments);
 };
 
 #endif // LAUNCHERITEM_H

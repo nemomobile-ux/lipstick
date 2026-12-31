@@ -23,6 +23,7 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QSettings>
+#include <QTimer>
 #include <QTimerEvent>
 #include <QRegularExpression>
 #include <QRegularExpressionMatch>
@@ -38,14 +39,103 @@
 
 #ifdef HAVE_CONTENTACTION
 #include <contentaction.h>
-#else
-#include <QProcess>
-#include <QRegularExpression>
-#include <unistd.h>
 #endif
+#include <QProcess>
+#include <QDBusConnection>
+#include <QDBusError>
+#include <QDBusMessage>
+#include <QDBusMetaType>
+#include <QDBusPendingCall>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#include <QDBusVariant>
+#include <QFileInfo>
+#include <unistd.h>
 
 const auto DesktopEntryGroup = QStringLiteral("Desktop Entry");
 const auto DBusActivatableKey = QStringLiteral("DBusActivatable");
+
+// TODO: These values should be in some header coming from sailjail
+const auto SailjailService = QStringLiteral("org.sailfishos.sailjaild1");
+const auto SailjailPath = QStringLiteral("/org/sailfishos/sailjaild1");
+const auto SailjailInterface = QStringLiteral("org.sailfishos.sailjaild1");
+const auto SailjailGetAppInfo = QStringLiteral("GetAppInfo");
+const auto SailjailInvalidName = QStringLiteral("Invalid application name: ");
+const auto SailjailInfoKeyMode = QStringLiteral("Mode");
+const auto SailjailModeNone = QStringLiteral("None");
+const auto SailjailBinary = QStringLiteral("/usr/bin/sailjail");
+const auto InvokerBinary = QStringLiteral("/usr/bin/invoker");
+const auto BoosterTypeList = QStringLiteral("nemo,qt6");
+const auto SystemdService = QStringLiteral("org.freedesktop.systemd1");
+const auto SystemdPath = QStringLiteral("/org/freedesktop/systemd1");
+const auto SystemdManagerInterface = QStringLiteral("org.freedesktop.systemd1.Manager");
+
+typedef QMap<QString, QDBusVariant> PropertyMap;
+
+namespace {
+void resetProcessIds();
+QStringList parseExecLine(const QString &exec);
+QStringList expandExecFieldCodes(const QString &exec, const QString &icon, const QString &name,
+                                 const QString &desktopFile, const QStringList &arguments);
+}
+
+/* Sandbox launcher helpers: try the warm per application booster
+ * instance first, fall back to a direct sailjail launch while a
+ * booster instance is started in the background for the next time.
+ */
+namespace {
+
+QString boosterSocketPath(const QString &app, const QString &type)
+{
+    const QString runtimeDir = qEnvironmentVariable("XDG_RUNTIME_DIR");
+    if (runtimeDir.isEmpty())
+        return QString();
+    return QStringLiteral("%1/mapplauncherd/_%2/%3/socket").arg(runtimeDir, app, type);
+}
+
+bool boosterAvailable(const QString &app)
+{
+    return QFileInfo::exists(boosterSocketPath(app, QStringLiteral("nemo")))
+            || QFileInfo::exists(boosterSocketPath(app, QStringLiteral("qt6")));
+}
+
+void startBoosterInstance(const QString &app)
+{
+    /* Delay the warm-up: it must not compete with the interactive
+     * launch that is happening right now on a resource constrained
+     * device. The booster unit itself also runs at a background
+     * CPU/IO priority. */
+    QTimer::singleShot(8000, [app]() {
+        QDBusMessage call = QDBusMessage::createMethodCall(SystemdService, SystemdPath,
+                                                           SystemdManagerInterface,
+                                                           QStringLiteral("StartUnit"));
+        call.setArguments({ QStringLiteral("booster-nemo@%1.service").arg(app),
+                            QStringLiteral("fail") });
+        QDBusConnection::sessionBus().asyncCall(call);
+    });
+}
+
+void launchViaBooster(const QString &app, const QString &program, const QStringList &argv)
+{
+    QStringList invokerArgs;
+    invokerArgs << QStringLiteral("--type=") + BoosterTypeList
+                << QStringLiteral("--application=") + app
+                << QStringLiteral("--")
+                << program << argv;
+
+    QProcess process;
+    process.setProgram(InvokerBinary);
+    process.setArguments(invokerArgs);
+    process.setStandardInputFile(QProcess::nullDevice());
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    process.setChildProcessModifier(&resetProcessIds);
+#endif
+    qint64 pid = 0;
+    if (!process.startDetached(&pid))
+        qWarning() << "Failed to launch via booster" << app << process.errorString();
+}
+
+}
 
 LauncherItem::LauncherItem(const QString &filePath, QObject *parent)
     : QObject(parent)
@@ -55,6 +145,8 @@ LauncherItem::LauncherItem(const QString &filePath, QObject *parent)
     , m_updatingProgress(-1)
     , m_serial(0)
     , m_isBlacklisted(false)
+    , m_sandboxingInfoFetched(false)
+    , m_sandboxed(false)
 {
     if (!filePath.isEmpty()) {
         setFilePath(filePath);
@@ -77,6 +169,8 @@ LauncherItem::LauncherItem(const QString &packageName, const QString &label,
     , m_serial(0)
     , m_isBlacklisted(false)
     , m_mimeTypesPopulated(false)
+    , m_sandboxingInfoFetched(false)
+    , m_sandboxed(false)
 {
     if (!desktopFile.isEmpty()) {
         setFilePath(desktopFile);
@@ -125,9 +219,63 @@ void LauncherItem::setFilePath(const QString &filePath)
                     ? filePath.mid(slash, filePath.size() - slash - 8)
                     : QString();
         }
+
+        m_sandboxingInfoFetched = false;
+        m_sandboxed = false;
+        initializeSandboxingInfo();
     }
 
     emit this->itemChanged();
+}
+
+void LauncherItem::initializeSandboxingInfo()
+{
+    qDBusRegisterMetaType<PropertyMap>();
+    auto bus = QDBusConnection::systemBus();
+    bus.connect(SailjailService, SailjailPath, SailjailInterface, "ApplicationAdded",
+                this, SLOT(sandboxingInfoChanged(QString)));
+    bus.connect(SailjailService, SailjailPath, SailjailInterface, "ApplicationChanged",
+                this, SLOT(sandboxingInfoChanged(QString)));
+    fetchSandboxingInfo();
+}
+
+void LauncherItem::fetchSandboxingInfo()
+{
+    auto message = QDBusMessage::createMethodCall(SailjailService, SailjailPath, SailjailInterface,
+                                                  SailjailGetAppInfo);
+    message.setArguments({ sandboxingName() });
+    QDBusPendingCall async = QDBusConnection::systemBus().asyncCall(message);
+    QDBusPendingCallWatcher *call = new QDBusPendingCallWatcher(async, this);
+    connect(call, &QDBusPendingCallWatcher::finished,
+            this, [this](QDBusPendingCallWatcher *call) {
+        QDBusPendingReply<PropertyMap> reply = *call;
+        if (reply.isError()) {
+            auto error = reply.error();
+            if (error.type() == QDBusError::InvalidArgs && error.message().startsWith(SailjailInvalidName))
+                qCDebug(lcLipstickAppLaunchLog) << "No sandboxing info for" << sandboxingName();
+            else
+                qCWarning(lcLipstickAppLaunchLog) << "Error fetching sandboxing info for"
+                                                  << sandboxingName() << error.name() << error.message();
+        } else {
+            qCDebug(lcLipstickAppLaunchLog) << "Received sandboxing info for" << sandboxingName();
+            const auto map = reply.argumentAt<0>();
+            m_sandboxed = map[SailjailInfoKeyMode].variant().toString() != SailjailModeNone;
+            m_sandboxingInfoFetched = true;
+            emit itemChanged();
+        }
+        call->deleteLater();
+    });
+}
+
+void LauncherItem::sandboxingInfoChanged(const QString &appname)
+{
+    if (appname == sandboxingName())
+        fetchSandboxingInfo();
+}
+
+QString LauncherItem::sandboxingName() const
+{
+    return QFileInfo(filePath()).completeBaseName();
 }
 
 QString LauncherItem::filePath() const
@@ -277,6 +425,61 @@ bool LauncherItem::shouldDisplay() const
     }
 }
 
+bool LauncherItem::isSandboxed() const
+{
+    if (m_sandboxingInfoFetched) {
+        return m_sandboxed;
+    } else {
+        /* Sandbox status from sailjaild not known yet - fall back to
+         * what the desktop file itself declares. */
+        return !m_desktopEntry.isNull() && m_desktopEntry->isSandboxed();
+    }
+}
+
+void LauncherItem::launchSandboxedApplication(const QStringList &arguments)
+{
+    const QString exec = m_desktopEntry->exec();
+    QStringList argv = expandExecFieldCodes(exec, m_desktopEntry->icon(), m_desktopEntry->name(),
+                                            m_desktopEntry->fileName(), arguments);
+    if (argv.isEmpty()) {
+        qWarning() << "Failed to launch sandboxed" << filename() << "empty Exec line";
+        return;
+    }
+
+    const QString program = argv.takeFirst();
+    const QString app = sandboxingName();
+
+    if (boosterAvailable(app)) {
+        /* Warm per application booster: launch through invoker so that
+         * the application inherits the preloaded Qt and Nemo state. */
+        qCDebug(lcLipstickAppLaunchLog) << "launching" << app << "via booster";
+        launchViaBooster(app, program, argv);
+        return;
+    }
+
+    /* No warm booster instance: launch directly through sailjail and
+     * start a sandboxed booster instance in the background so that the
+     * next launch of this application can make use of it. */
+    qCDebug(lcLipstickAppLaunchLog) << "launching" << app << "via sailjail (cold booster)";
+    startBoosterInstance(app);
+
+    QStringList sailjailArgs;
+    sailjailArgs << QStringLiteral("-p") << filename()
+                 << QStringLiteral("--") << program << argv;
+
+    QProcess process;
+    process.setProgram(SailjailBinary);
+    process.setArguments(sailjailArgs);
+    process.setStandardInputFile(QProcess::nullDevice());
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    process.setChildProcessModifier(&resetProcessIds);
+#endif
+    qint64 pid = 0;
+    if (!process.startDetached(&pid)) {
+        qWarning() << "Failed to launch sandboxed" << filename() << process.errorString();
+    }
+}
+
 bool LauncherItem::isValid() const
 {
     return !m_desktopEntry.isNull() ? m_desktopEntry->isValid() : m_isTemporary;
@@ -329,7 +532,6 @@ void LauncherItem::launchApplication()
     launchWithArguments(QStringList());
 }
 
-#if !defined(HAVE_CONTENTACTION)
 namespace {
 void resetProcessIds()
 {
@@ -440,7 +642,6 @@ QStringList expandExecFieldCodes(const QString &exec, const QString &icon, const
     return expanded;
 }
 }
-#endif
 
 void LauncherItem::launchWithArguments(const QStringList &arguments)
 {
@@ -459,6 +660,13 @@ void LauncherItem::launchWithArguments(const QStringList &arguments)
         if (!url.isEmpty()) {
             QDesktopServices::openUrl(QUrl(QStringLiteral("file:///")).resolved(url));
         }
+        return;
+    }
+
+    if (isSandboxed()) {
+        qCDebug(lcLipstickAppLaunchLog) << "launching sandboxed" << m_desktopEntry->name();
+        launchSandboxedApplication(arguments);
+        setIsLaunching(true);
         return;
     }
 
@@ -599,6 +807,7 @@ bool LauncherItem::canOpenMimeType(const QString &mimeType)
 void LauncherItem::invalidateCaches()
 {
     m_mimeTypesPopulated = false;
+    m_sandboxingInfoFetched = false;
 }
 
 void LauncherItem::timerEvent(QTimerEvent *event)
