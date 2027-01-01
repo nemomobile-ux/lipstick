@@ -50,6 +50,7 @@
 #include <QDBusPendingReply>
 #include <QDBusVariant>
 #include <QFileInfo>
+#include <QStandardPaths>
 #include <unistd.h>
 
 const auto DesktopEntryGroup = QStringLiteral("Desktop Entry");
@@ -463,9 +464,18 @@ void LauncherItem::launchSandboxedApplication(const QStringList &arguments)
     qCDebug(lcLipstickAppLaunchLog) << "launching" << app << "via sailjail (cold booster)";
     startBoosterInstance(app);
 
+    /* sailjail accepts only an absolute path. Resolve Exec=NAME through
+     * PATH as invoker does for the booster launch. */
+    QString binary = program;
+    if (!program.contains(QLatin1Char('/'))) {
+        const QString found = QStandardPaths::findExecutable(program);
+        if (!found.isEmpty())
+            binary = found;
+    }
+
     QStringList sailjailArgs;
     sailjailArgs << QStringLiteral("-p") << filename()
-                 << QStringLiteral("--") << program << argv;
+                 << QStringLiteral("--") << binary << argv;
 
     QProcess process;
     process.setProgram(SailjailBinary);
