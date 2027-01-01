@@ -31,6 +31,8 @@ private slots:
     void testLaunchTimeout();
     void testSandboxedExecFieldCodes_data();
     void testSandboxedExecFieldCodes();
+    void testSandboxedExecInPath_data();
+    void testSandboxedExecInPath();
 
 private:
     LauncherModel *launcherModel;

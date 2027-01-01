@@ -291,4 +291,47 @@ void Ut_LauncherModel::testSandboxedExecFieldCodes()
     QCOMPARE(launchedArguments, QStringList({ "-p", "lipstick-ut-app.desktop", "--" }) + expected);
 }
 
+void Ut_LauncherModel::testSandboxedExecInPath_data()
+{
+    QTest::addColumn<QString>("exec");
+    QTest::addColumn<QString>("binary");
+    QTest::addColumn<QStringList>("arguments");
+
+    QTest::newRow("name only") << "lipstick-ut-app" << "lipstick-ut-app" << QStringList();
+    QTest::newRow("name with argument") << "lipstick-ut-qml harbour-app" << "lipstick-ut-qml"
+                                        << QStringList { "harbour-app" };
+}
+
+void Ut_LauncherModel::testSandboxedExecInPath()
+{
+    QFETCH(QString, exec);
+    QFETCH(QString, binary);
+    QFETCH(QStringList, arguments);
+
+    // sailjail refuses a program without an absolute path: Exec=NAME is looked up in PATH
+    QTemporaryDir binDir;
+    QFile file(binDir.filePath(binary));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.close();
+    QVERIFY(file.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+    const QByteArray path = qgetenv("PATH");
+    qputenv("PATH", binDir.path().toLocal8Bit() + ':' + path);
+
+    QTemporaryDir runtimeDir;
+    qputenv("XDG_RUNTIME_DIR", runtimeDir.path().toLocal8Bit());
+    desktopExec = exec;
+    desktopSandboxed = true;
+
+    LauncherItem item("/usr/share/applications/lipstick-ut-app.desktop");
+    item.launchWithArguments(QStringList());
+
+    qputenv("PATH", path);
+    desktopExec.clear();
+    desktopSandboxed = false;
+
+    QCOMPARE(launchedProgram, QString("/usr/bin/sailjail"));
+    QCOMPARE(launchedArguments, QStringList({ "-p", "lipstick-ut-app.desktop", "--", file.fileName() })
+             + arguments);
+}
+
 QTEST_MAIN(Ut_LauncherModel)
