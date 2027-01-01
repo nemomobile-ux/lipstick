@@ -29,6 +29,8 @@ private slots:
     void testUpdating();
     void testUpdatingFileAppears();
     void testLaunchTimeout();
+    void testSandboxedExecFieldCodes_data();
+    void testSandboxedExecFieldCodes();
 
 private:
     LauncherModel *launcherModel;

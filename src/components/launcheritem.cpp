@@ -628,11 +628,9 @@ QStringList expandExecFieldCodes(const QString &exec, const QString &icon, const
                 out.append(token.at(i));
             }
         }
-        if (!out.isEmpty() || (!token.isEmpty() && !token.contains(QLatin1Char('%'))))
+        // A token of field codes that expanded to nothing (%F without files, %i without icon) adds no argument
+        if (!out.isEmpty())
             expanded.append(out);
-        else if (out.isEmpty() && token.contains(QStringLiteral("%F")) || token.contains(QStringLiteral("%U"))) {
-            // list codes may have produced no out token
-        }
     }
 
     // If no field code consumed arguments, append them (common behavior)

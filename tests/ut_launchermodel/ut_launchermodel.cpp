@@ -13,12 +13,17 @@
 ****************************************************************************/
 
 #include <MDConfItem>
+#include <QProcess>
 #include <QtTest/QtTest>
 
 #include "launcheritem.h"
 #include "launchermodel.h"
 #include "ut_launchermodel.h"
 #include "mdesktopentry.h"
+
+// Exec line and sandboxing of the stubbed desktop entries
+static QString desktopExec;
+static bool desktopSandboxed = false;
 
 class MDesktopEntryPrivate
 {
@@ -50,7 +55,7 @@ MDesktopEntry::fileName() const
 QString
 MDesktopEntry::exec() const
 {
-    return "";
+    return desktopExec;
 }
 
 QString
@@ -101,6 +106,12 @@ MDesktopEntry::isValid() const
     return true;
 }
 
+bool
+MDesktopEntry::isSandboxed() const
+{
+    return desktopSandboxed;
+}
+
 uint
 MDesktopEntry::hash() const
 {
@@ -126,6 +137,19 @@ QVariant MDConfItem::value(const QVariant &defaultValue) const
 
 bool QFile::exists() const
 {
+    return true;
+}
+
+// Records the last launched command instead of starting it
+static QString launchedProgram;
+static QStringList launchedArguments;
+
+bool QProcess::startDetached(qint64 *pid)
+{
+    launchedProgram = program();
+    launchedArguments = arguments();
+    if (pid)
+        *pid = 0;
     return true;
 }
 
@@ -224,6 +248,47 @@ void Ut_LauncherModel::testLaunchTimeout()
     QVERIFY(item.isLaunching());
     QTRY_VERIFY_WITH_TIMEOUT(!item.isLaunching(), 3000);
     configuration.clear();
+}
+
+void Ut_LauncherModel::testSandboxedExecFieldCodes_data()
+{
+    QTest::addColumn<QString>("exec");
+    QTest::addColumn<QStringList>("arguments");
+    QTest::addColumn<QStringList>("expected");
+
+    const QString app("/usr/bin/lipstick-ut-app");
+    QTest::newRow("no field codes") << app << QStringList() << QStringList { app };
+    QTest::newRow("arguments appended") << app << QStringList { "a" } << QStringList { app, "a" };
+    QTest::newRow("file list without files") << app + " %F" << QStringList() << QStringList { app };
+    QTest::newRow("file list") << app + " %F" << QStringList { "a", "b" } << QStringList { app, "a", "b" };
+    QTest::newRow("url list before option") << app + " %U --x" << QStringList() << QStringList { app, "--x" };
+    QTest::newRow("file in option") << app + " --file=%f" << QStringList { "a" }
+                                    << QStringList { app, "--file=a" };
+    QTest::newRow("no icon") << app + " %i" << QStringList() << QStringList { app };
+    QTest::newRow("percent") << app + " 100%%" << QStringList() << QStringList { app, "100%" };
+    QTest::newRow("quoted") << app + " \"two words\"" << QStringList() << QStringList { app, "two words" };
+}
+
+void Ut_LauncherModel::testSandboxedExecFieldCodes()
+{
+    QFETCH(QString, exec);
+    QFETCH(QStringList, arguments);
+    QFETCH(QStringList, expected);
+
+    // No booster socket: the launch goes straight to sailjail
+    QTemporaryDir runtimeDir;
+    qputenv("XDG_RUNTIME_DIR", runtimeDir.path().toLocal8Bit());
+    desktopExec = exec;
+    desktopSandboxed = true;
+
+    LauncherItem item("/usr/share/applications/lipstick-ut-app.desktop");
+    item.launchWithArguments(arguments);
+
+    desktopExec.clear();
+    desktopSandboxed = false;
+
+    QCOMPARE(launchedProgram, QString("/usr/bin/sailjail"));
+    QCOMPARE(launchedArguments, QStringList({ "-p", "lipstick-ut-app.desktop", "--" }) + expected);
 }
 
 QTEST_MAIN(Ut_LauncherModel)
