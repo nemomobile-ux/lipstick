@@ -391,8 +391,12 @@ QSGNode *LipstickCompositorWindow::updatePaintNode(QSGNode *oldNode, UpdatePaint
 {
     QSGNode *qsgNode = QWaylandQuickItem::updatePaintNode(oldNode, data);
     QSGSimpleTextureNode *node = dynamic_cast<QSGSimpleTextureNode *>(qsgNode);
+    static int loggedCount = 0;
     if (!node)
         return qsgNode;
+
+    // Keep the node in local coordinates; the scene graph applies the item
+    // transform, so render and input stay consistent.
 
     // Faded windows (opacity < 1) are drawn with node->material(), which uses the texture alpha. XRGB buffers
     // (Mesa software rendering) have an undefined alpha byte, so use a material that ignores it.
@@ -577,7 +581,19 @@ QPointF LipstickCompositorWindow::surfacePosition(const QPointF &itemPosition) c
     if (window()) {
         scale /= window()->devicePixelRatio();
     }
-    return itemPosition / scale;
+    QPointF p = itemPosition / scale;
+
+    // If the client buffer differs from the item (client did not follow a resize
+    // configure), the buffer is scaled into the item. Map touch to buffer coords.
+    if (surface()) {
+        const QSize src = surface()->sourceGeometry().toRect().size();
+        if (src.isValid() && width() > 0 && height() > 0
+            && (src.width() != qRound(width()) || src.height() != qRound(height()))) {
+            p.setX(p.x() * src.width() / width());
+            p.setY(p.y() * src.height() / height());
+        }
+    }
+    return p;
 }
 
 void LipstickCompositorWindow::handleTouchCancel()
