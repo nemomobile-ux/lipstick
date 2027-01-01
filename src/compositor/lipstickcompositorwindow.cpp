@@ -391,7 +391,6 @@ QSGNode *LipstickCompositorWindow::updatePaintNode(QSGNode *oldNode, UpdatePaint
 {
     QSGNode *qsgNode = QWaylandQuickItem::updatePaintNode(oldNode, data);
     QSGSimpleTextureNode *node = dynamic_cast<QSGSimpleTextureNode *>(qsgNode);
-    static int loggedCount = 0;
     if (!node)
         return qsgNode;
 
