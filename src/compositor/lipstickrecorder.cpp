@@ -15,14 +15,16 @@
 #include <sys/time.h>
 #include <grp.h>
 
+#include <QImage>
 #include <QMutexLocker>
+#include <QQuickWindow>
+#include <QSGRendererInterface>
 
 #include "lipstickrecorder.h"
 #include "lipstickcompositor.h"
 
 #include <wayland-server.h>
 
-#include <EGL/egl.h>
 #include <GLES2/gl2.h>
 
 static uint32_t getTime()
@@ -73,14 +75,28 @@ void LipstickRecorderManager::initialize()
 
 void LipstickRecorderManager::recordFrame(QWindow *window)
 {
+    QQuickWindow *quickWindow = qobject_cast<QQuickWindow *>(window);
 
     QMutexLocker lock(&m_mutex);
 
     if (m_requests.isEmpty())
         return;
 
-    uint32_t time = getTime();
+    QSGRendererInterface *ri = quickWindow ? quickWindow->rendererInterface() : nullptr;
+    const bool isOpenGL = !ri
+        || ri->graphicsApi() == QSGRendererInterface::OpenGLRhi
+        || ri->graphicsApi() == QSGRendererInterface::OpenGL;
 
+    if (!isOpenGL) {
+        if (quickWindow) {
+            QMetaObject::invokeMethod(quickWindow, [this, quickWindow]() {
+                recordFrameRhi(quickWindow);
+            }, Qt::QueuedConnection);
+        }
+        return;
+    }
+
+    uint32_t time = getTime();
     const auto recorders = m_requests.values(window);
 
     for (LipstickRecorder *recorder : recorders) {
@@ -89,31 +105,71 @@ void LipstickRecorderManager::recordFrame(QWindow *window)
             continue;
 
         uchar *pixels = static_cast<uchar *>(wl_shm_buffer_get_data(buffer));
-
         int width  = wl_shm_buffer_get_width(buffer);
         int height = wl_shm_buffer_get_height(buffer);
         int stride = wl_shm_buffer_get_stride(buffer);
         int bpp = 4;
 
-        if (width < window->width() ||
-            height < window->height() ||
-            stride < window->width() * bpp) {
-
+        if (width < window->width() || height < window->height() || stride < window->width() * bpp) {
             QCoreApplication::postEvent(
                 recorder,
                 new FailedEvent(QtWaylandServer::lipstick_recorder::result_bad_buffer));
+            m_requests.remove(window, recorder);
             continue;
         }
 
         glPixelStorei(GL_PACK_ALIGNMENT, 1);
-        glReadPixels(0, 0,
-                     width, height,
-                     GL_RGBA,
-                     GL_UNSIGNED_BYTE,
-                     pixels);
+        glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
 
         QCoreApplication::postEvent(recorder, new FrameEvent(time));
+        m_requests.remove(window, recorder);
+    }
+}
 
+void LipstickRecorderManager::recordFrameRhi(QQuickWindow *window)
+{
+    const QImage image = window->grabWindow();
+
+    QMutexLocker lock(&m_mutex);
+
+    if (m_requests.isEmpty())
+        return;
+
+    uint32_t time = getTime();
+    const auto recorders = m_requests.values(window);
+
+    for (LipstickRecorder *recorder : recorders) {
+        wl_shm_buffer *buffer = recorder->buffer();
+        if (!buffer) {
+            m_requests.remove(window, recorder);
+            continue;
+        }
+
+        uchar *pixels = static_cast<uchar *>(wl_shm_buffer_get_data(buffer));
+        int width  = wl_shm_buffer_get_width(buffer);
+        int height = wl_shm_buffer_get_height(buffer);
+        int stride = wl_shm_buffer_get_stride(buffer);
+        int bpp = 4;
+
+        if (image.isNull() || width < image.width() || height < image.height() || stride < image.width() * bpp) {
+            QCoreApplication::postEvent(
+                recorder,
+                new FailedEvent(QtWaylandServer::lipstick_recorder::result_bad_buffer));
+            m_requests.remove(window, recorder);
+            continue;
+        }
+
+        QImage src = image;
+        if (src.format() != QImage::Format_RGBA8888)
+            src = src.convertToFormat(QImage::Format_RGBA8888);
+
+        const int copyWidth = qMin(width, src.width());
+        const int copyHeight = qMin(height, src.height());
+        for (int y = 0; y < copyHeight; ++y) {
+            memcpy(pixels + y * stride, src.constScanLine(y), copyWidth * bpp);
+        }
+
+        QCoreApplication::postEvent(recorder, new FrameEvent(time));
         m_requests.remove(window, recorder);
     }
 }

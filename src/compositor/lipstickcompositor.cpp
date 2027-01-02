@@ -103,13 +103,17 @@ LipstickCompositor::LipstickCompositor()
     , m_sessionActivationTries(0)
 {
     m_window = new QQuickWindow();
+    const QSize screenSize = QGuiApplication::primaryScreen()
+            ? QGuiApplication::primaryScreen()->size()
+            : QSize();
+    if (screenSize.isValid())
+        m_window->setGeometry(QRect(QPoint(0, 0), screenSize));
+
     if (debuggingCompositorHandover()) {
         m_window->setColor(Qt::magenta);
-        m_window->showFullScreen();
     } else {
         m_window->setColor(Qt::black);
     }
-    m_window->setVisible(true);
 
     QWaylandQuickOutput *output = new QWaylandQuickOutput(this, m_window);
     output->setSizeFollowsWindow(true);
@@ -118,6 +122,8 @@ LipstickCompositor::LipstickCompositor()
     m_output = output;
     connect(m_window, &QQuickWindow::frameSwapped, this, &LipstickCompositor::windowSwapped);
     connect(this, &QWaylandCompositor::surfaceCreated, this, &LipstickCompositor::onSurfaceCreated);
+
+    m_window->show();
 
     m_xdgShell = new QWaylandXdgShell(this);
     connect(m_xdgShell, &QWaylandXdgShell::toplevelCreated, this, &LipstickCompositor::onToplevelCreated);
@@ -1295,6 +1301,7 @@ void LipstickCompositor::setUpdatesEnabledNow(bool enabled, bool inAmbientMode)
         if (!inAmbientMode) {
             m_updatesEnabled = enabled;
         }
+        const bool vkKhrDisplay = QGuiApplication::platformName() == QLatin1String("vkkhrdisplay");
         if (!enabled) {
             emit displayAboutToBeOff();
             LipstickCompositorWindow *topmostWindow = qobject_cast<LipstickCompositorWindow *>(windowForId(topmostWindowId()));
@@ -1302,7 +1309,10 @@ void LipstickCompositor::setUpdatesEnabledNow(bool enabled, bool inAmbientMode)
                 m_onUpdatesDisabledUnfocusedWindowId = topmostWindow->windowId();
                 clearKeyboardFocus();
             }
-            m_window->hide();
+            // vkkhrdisplay (VK_KHR_display) owns the display; hiding/showing the window
+            // recreates the Vulkan swapchain and triggers driver crashes in the WSI.
+            if (!vkKhrDisplay && m_window->isVisible())
+                m_window->hide();
             if (m_window->handle() && !inAmbientMode) {
                 QGuiApplication::primaryScreen()->handle()->setPowerState(QPlatformScreen::PowerStateOff);
             }
@@ -1315,7 +1325,12 @@ void LipstickCompositor::setUpdatesEnabledNow(bool enabled, bool inAmbientMode)
                 QGuiApplication::primaryScreen()->handle()->setPowerState(QPlatformScreen::PowerStateOn);
             }
             emit displayAboutToBeOn();
-            m_window->showFullScreen();
+            if (!m_window->isVisible()) {
+                if (vkKhrDisplay)
+                    m_window->show();
+                else
+                    m_window->showFullScreen();
+            }
             if (m_onUpdatesDisabledUnfocusedWindowId > 0) {
                 if (!LipstickSettings::instance()->lockscreenVisible()) {
                     LipstickCompositorWindow *topmostWindow = qobject_cast<LipstickCompositorWindow *>(windowForId(topmostWindowId()));
