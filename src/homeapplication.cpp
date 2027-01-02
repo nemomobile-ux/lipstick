@@ -378,7 +378,10 @@ void HomeApplication::setCompositorPath(const QString& path)
         compositor->setParent(this);
 
         if (LipstickCompositor::instance()) {
-            LipstickCompositor::instance()->quickWindow()->setGeometry(QRect(QPoint(0, 0), QGuiApplication::primaryScreen()->size()));
+            QQuickWindow *quickWindow = LipstickCompositor::instance()->quickWindow();
+            const QRect screenGeometry(QPoint(0, 0), QGuiApplication::primaryScreen()->size());
+            if (quickWindow->geometry() != screenGeometry)
+                quickWindow->setGeometry(screenGeometry);
             connect(m_usbModeSelector, SIGNAL(showUnlockScreen()),
                 LipstickCompositor::instance(), SIGNAL(showUnlockScreen()));
             compositor->setParentItem(LipstickCompositor::instance()->quickWindow()->contentItem());
