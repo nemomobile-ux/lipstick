@@ -50,6 +50,8 @@ protected:
     void lipstick_recorder_manager_create_recorder(Resource *resource, uint32_t id, ::wl_resource *output) Q_DECL_OVERRIDE;
 
 private:
+    void recordFrameRhi(QQuickWindow *window);
+
     QMultiHash<QWindow *, LipstickRecorder *> m_requests;
     QMutex m_mutex;
 };
